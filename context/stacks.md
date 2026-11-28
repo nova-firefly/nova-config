@@ -10,7 +10,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | authelia | authelia/compose.yaml | authelia, redis |
 | media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, metube, decluttarr, recyclarr, homescreen-hero |
 | immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools |
-| home | home/compose.yaml | homeassistant, zwave-js-ui, music-assistant, matter-server |
+| home | home/compose.yaml | homeassistant, zwave-js-ui, music-assistant, matter-server, mosquitto, frigate |
 | movienight | movienight/compose.yaml | movienight-frontend, movienight-backend, movienight-db |
 | dev | dev/compose.yaml | claude-dev |
 | tools | tools/compose.yaml | actual, actual-mcp, stirling-pdf, vikunja, uptime-kuma, ntfy, snapotter, shell |
@@ -203,8 +203,10 @@ five mounts, warns via ntfy at 85% and pauses qBittorrent at 92%. Install with
 | zwave-js-ui | Z-Wave device management |
 | music-assistant | Music streaming; host network mode → routed via traefik/dynamic.yaml at `ma.NOVA_DOMAIN:8095` |
 | matter-server | Matter protocol server; host network mode; WebSocket on port 5580; HA connects via `ws://[host_ip]:5580/ws` |
+| mosquitto | MQTT broker (eclipse-mosquitto:2); `127.0.0.1:1883` for HA, `mosquitto:1883` on the `home_mqtt` network for Frigate; auth required. See `context/frigate.md` |
+| frigate | Frigate NVR 0.17.2 at `frigate.NOVA_DOMAIN` (→ 8971, Frigate's own login); `127.0.0.1:5000` API for the HA integration, `127.0.0.1:8554` go2rtc restream; OpenVINO detector on CPU (GTX 970 unsupported on 0.17). Config `home/frigate/config.yml`; media at `FRIGATE_MEDIA_PATH`. See `context/frigate.md` |
 
-**External volumes:** `matter_server_data`
+**External volumes:** `matter_server_data`, `frigate_config`, `mosquitto_data`
 
 **Required env:** `ZWAVE_SESSION_SECRET`
 

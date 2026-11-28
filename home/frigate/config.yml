@@ -1,0 +1,133 @@
+# Frigate NVR config — home stack (home/compose.yaml)
+# Pinned to Frigate 0.17.x syntax. Bind-mounted into the container at
+# /config/config.yml, so this file is the source of truth. Edits made in the
+# Frigate UI are written back here and show up as a git diff — commit them or
+# they are lost on the next nova-config sync.
+#
+# Secrets: only {FRIGATE_*} placeholders appear here. Frigate substitutes them
+# from the container environment, which compose fills from the root .env.
+# Setup guide: context/frigate.md
+
+mqtt:
+  enabled: true
+  host: mosquitto          # service name on the home_mqtt network
+  port: 1883
+  topic_prefix: frigate
+  client_id: frigate
+  user: "{FRIGATE_MQTT_USER}"
+  password: "{FRIGATE_MQTT_PASSWORD}"
+
+# Traefik terminates TLS for frigate.${NOVA_DOMAIN}, so the 8971 listener
+# serves plain HTTP inside the Docker network.
+tls:
+  enabled: false
+
+auth:
+  enabled: true            # login on 8971 (the Traefik route). Port 5000 stays unauthenticated and is bound to 127.0.0.1 for the HA integration only.
+  cookie_secure: true      # the browser only ever sees Frigate over HTTPS via Traefik
+  trusted_proxies:
+    - 172.16.0.0/12        # Docker bridge networks (Traefik)
+
+# --- Object detection --------------------------------------------------------
+# The GTX 970 cannot be used: Frigate 0.17 dropped GTX 900-series support
+# (ONNX Runtime update). OpenVINO runs on the host's Intel CPU (6th gen+), and
+# on its integrated GPU if one is exposed via /dev/dri — see context/frigate.md.
+detectors:
+  ov:
+    type: openvino
+    device: CPU            # switch to GPU once /dev/dri is passed through (much faster)
+
+# Built-in model shipped in the image: SSDLite MobileNet v2 (COCO). Fast and
+# light; upgrade path is YOLOv9-s 320 (context/frigate.md § Better model).
+model:
+  width: 300
+  height: 300
+  input_tensor: nhwc
+  input_pixel_format: bgr
+  path: /openvino-model/ssdlite_mobilenet_v2.xml
+  labelmap_path: /openvino-model/coco_91cl_bkgr.txt
+
+# --- Video decode -------------------------------------------------------------
+# Default is CPU decode, which is fine for a couple of cameras with 5 fps
+# sub-streams. Options, in order of preference:
+#   preset-vaapi   Intel iGPU via /dev/dri (uncomment the devices: block in compose)
+#   preset-nvidia  GTX 970 NVDEC, H.264 only; needs the -tensorrt image and the
+#                  GPU reservation in compose, and shares the card with Plex
+# ffmpeg:
+#   hwaccel_args: preset-vaapi
+
+# --- Restream (go2rtc) -------------------------------------------------------
+# go2rtc pulls each camera once; Frigate, the HA camera entity and the Frigate
+# card all read the restream on :8554 instead of hammering the camera.
+go2rtc:
+  streams:
+    # CAMERA PLACEHOLDER — rename front_door everywhere to your camera's name
+    # and set the RTSP paths for your camera model (Reolink, Amcrest, UniFi...).
+    front_door:
+      - "rtsp://{FRIGATE_CAM_USER}:{FRIGATE_CAM_PASSWORD}@{FRIGATE_FRONT_DOOR_HOST}:554/MAIN_STREAM_PATH"
+    front_door_sub:
+      - "rtsp://{FRIGATE_CAM_USER}:{FRIGATE_CAM_PASSWORD}@{FRIGATE_FRONT_DOOR_HOST}:554/SUB_STREAM_PATH"
+
+# --- Defaults for every camera -----------------------------------------------
+objects:
+  track:
+    - person
+    - car
+    - dog
+    - cat
+
+review:
+  alerts:
+    labels:
+      - person             # alerts → phone notification in HA
+  detections:
+    labels:
+      - car
+      - dog
+      - cat
+
+record:
+  enabled: true
+  continuous:
+    days: 0                # no 24/7 footage
+  motion:
+    days: 3                # keep any-motion footage 3 days
+  alerts:
+    pre_capture: 5
+    post_capture: 10
+    retain:
+      days: 30
+      mode: motion
+  detections:
+    retain:
+      days: 14
+      mode: motion
+
+snapshots:
+  enabled: true
+  bounding_box: true
+  retain:
+    default: 14
+
+# --- Cameras -----------------------------------------------------------------
+cameras:
+  front_door:
+    enabled: false         # flip to true once the go2rtc streams above are filled in
+    ffmpeg:
+      inputs:
+        - path: rtsp://127.0.0.1:8554/front_door
+          input_args: preset-rtsp-restream
+          roles:
+            - record
+        - path: rtsp://127.0.0.1:8554/front_door_sub
+          input_args: preset-rtsp-restream
+          roles:
+            - detect
+    detect:
+      enabled: true
+      width: 640           # match the camera's sub-stream resolution
+      height: 360
+      fps: 5
+    # zones:               # draw zones in the UI (Settings → Masks/Zones); they become HA sensors
+    #   porch:
+    #     coordinates: ...
