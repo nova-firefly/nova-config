@@ -169,12 +169,17 @@ oversight. Budget for the transient second copy during import.
 five mounts, warns via ntfy at 85% and pauses qBittorrent at 92%. Install with
 `sudo ./host-scripts/install-disk-space-guard.sh`.
 
-**GPU persistence mode:** Plex's NVENC transcoding needs `nvidia-persistenced` enabled on the
-host. Without it, the GTX 970 idles down to P8 power state and a long-running Plex container
-can lose its CUDA context — transcodes then fail with `CUDA_ERROR_NOT_PERMITTED` /
-`CUDA_ERROR_NO_DEVICE` (no Xid logged, since it's not a hardware fault) until the container is
-restarted. Install with `sudo ./host-scripts/install-nvidia-persistence.sh`; verify with
-`nvidia-smi --query-gpu=persistence_mode --format=csv`.
+**GPU access gets silently revoked (cgroup v2 + systemd):** Plex's NVENC transcoding can run
+fine for days, then fail mid-session with `CUDA_ERROR_NOT_PERMITTED` / `CUDA_ERROR_NO_DEVICE`
+(no Xid logged — the GPU itself is fine). Root cause: on cgroup v2 with the systemd cgroup
+driver, nvidia-container-cli grants GPU access via a dynamic cgroup device rule added outside
+systemd's own bookkeeping; any unrelated udev event can make systemd-udevd reapply its device
+cgroup eBPF program host-wide and silently wipe that rule for already-running containers.
+`nvidia-persistenced` being enabled does **not** fix this — confirmed it was already running
+continuously and the failure still occurred. Fix: `sudo ./host-scripts/fix-nvidia-cgroup-revocation.sh`
+sets `no-cgroups = true` in `/etc/nvidia-container-runtime/config.toml` (static device bind
+instead of a dynamic cgroup rule). GPU-using containers must then be **recreated**, not
+restarted — the grant is set at creation time: `./nova.sh recreate media plex`.
 
 **External volumes:** `bazarr_config`, `gluetun_data`, `homescreen_hero_data`, `overseerr_config` (aliased as `seerr_config`), `prowlarr_config`, `qbittorrent_config`, `radarr_config`, `sonarr_config`, `tautulli_config`
 
