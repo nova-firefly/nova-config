@@ -169,6 +169,13 @@ oversight. Budget for the transient second copy during import.
 five mounts, warns via ntfy at 85% and pauses qBittorrent at 92%. Install with
 `sudo ./host-scripts/install-disk-space-guard.sh`.
 
+**GPU persistence mode:** Plex's NVENC transcoding needs `nvidia-persistenced` enabled on the
+host. Without it, the GTX 970 idles down to P8 power state and a long-running Plex container
+can lose its CUDA context — transcodes then fail with `CUDA_ERROR_NOT_PERMITTED` /
+`CUDA_ERROR_NO_DEVICE` (no Xid logged, since it's not a hardware fault) until the container is
+restarted. Install with `sudo ./host-scripts/install-nvidia-persistence.sh`; verify with
+`nvidia-smi --query-gpu=persistence_mode --format=csv`.
+
 **External volumes:** `bazarr_config`, `gluetun_data`, `homescreen_hero_data`, `overseerr_config` (aliased as `seerr_config`), `prowlarr_config`, `qbittorrent_config`, `radarr_config`, `sonarr_config`, `tautulli_config`
 
 **Required env:** `PUID`, `PGID`, `TZ`, `PLEX_CLAIM_TOKEN`, `PLEX_TOKEN`, `MULLVAD_WIREGUARD_PRIVATE_KEY`, `MULLVAD_WIREGUARD_ADDRESSES`, `QBITTORRENT_USER`, `QBITTORRENT_PASS`, `RADARR_API_KEY`, `SONARR_API_KEY`, `RADARR_ROOT_FOLDER`, `RADARR_QUALITY_PROFILE`, `TAUTULLI_API_KEY`, `SEERR_API_KEY`, `HSH_AUTH_PASSWORD`, `HSH_AUTH_SECRET_KEY`
