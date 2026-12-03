@@ -1,6 +1,6 @@
 # Immich Stack - Photo management with ML, Postgres, and Redis
 # Usage: ./nova.sh up immich   (or: docker compose -f immich/compose.yaml up -d)
-# Requires .env file for: IMMICH_DB_PASSWORD, NOVA_DOMAIN, IMMICH_POWER_TOOLS_API_KEY
+# Requires .env file for: IMMICH_DB_PASSWORD, NOVA_DOMAIN, IMMICH_POWER_TOOLS_API_KEY, IMMICH_PET_TAGGER_API_KEY
 
 name: immich
 
@@ -196,7 +196,109 @@ services:
       - immich_default
       - traefik_default
 
+  immich-pet-tagger:
+    container_name: immich_pet_tagger
+    # Tags pets (cats, dogs) as people in Immich using YOLO crops + CLIP embeddings.
+    # https://github.com/tedornitier/immich-pet-tagger
+    # :cuda-legacy = PyTorch cu126 wheels, which still ship Maxwell (sm_52) kernels for
+    # the GTX 970. The default :latest (cu128) drops Maxwell. If CUDA isn't usable the
+    # app falls back to CPU on its own; to force CPU, switch to :cpu and remove `deploy`.
+    image: ghcr.io/tedornitier/immich-pet-tagger:cuda-legacy
+    environment:
+      - "TZ=${TZ}"
+      - "IMMICH_URL=http://immich_server:2283"
+      - "IMMICH_EXTERNAL_URL=https://immich.${NOVA_DOMAIN}"
+      - "IMMICH_API_KEY=${IMMICH_PET_TAGGER_API_KEY}"
+      # Immich tag added to every photo the tagger writes a face to — a review queue.
+      - "TAG_NAME=immich-pet-tagger"
+      # Hourly background scan of new photos; models are unloaded between scans.
+      - "POLL_INTERVAL=3600"
+      - "YOLO_INPUT_SIZE=640"
+      - "THRESHOLD=0.8"
+      - "THRESHOLD_FALLBACK=0.85"
+      - "YOLO_CONF=0.2"
+      # GTX 970 has 4 GB VRAM shared with Plex NVENC; one worker keeps the default
+      # ViT-B-16 + yolov8n well under 1 GB. Don't switch to ViT-L-14 on this card.
+      - "MODEL_WORKERS=1"
+      - "NVIDIA_DRIVER_CAPABILITIES=compute,utility"
+    volumes:
+      # YOLO (~6 MB) + CLIP (~350 MB) download here on first scan, plus pet config,
+      # references and embedding caches.
+      - "immich_pet_tagger_data:/data"
+    depends_on:
+      - immich-server
+    restart: unless-stopped
+    # Image is built for a read-only root FS (all writes go to /data).
+    read_only: true
+    tmpfs:
+      - "/tmp:size=64M,noexec,nosuid,nodev"
+    security_opt:
+      - "no-new-privileges:true"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]
+        limits:
+          # 4-core host shared with Plex transcodes — keep a backfill scan from
+          # starving it (thumbnail decode still runs on CPU even with the GPU).
+          cpus: "2.0"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request,sys; sys.exit(0 if urllib.request.urlopen('http://localhost:8000/health', timeout=4).status == 200 else 1)"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    cap_drop:
+      - "AUDIT_CONTROL"
+      - "BLOCK_SUSPEND"
+      - "DAC_READ_SEARCH"
+      - "IPC_LOCK"
+      - "IPC_OWNER"
+      - "LEASE"
+      - "LINUX_IMMUTABLE"
+      - "MAC_ADMIN"
+      - "MAC_OVERRIDE"
+      - "NET_ADMIN"
+      - "NET_BROADCAST"
+      - "SYSLOG"
+      - "SYS_ADMIN"
+      - "SYS_BOOT"
+      - "SYS_MODULE"
+      - "SYS_NICE"
+      - "SYS_PACCT"
+      - "SYS_PTRACE"
+      - "SYS_RAWIO"
+      - "SYS_RESOURCE"
+      - "SYS_TIME"
+      - "SYS_TTY_CONFIG"
+      - "WAKE_ALARM"
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.immich-pet-tagger.rule: "Host(`immich-pet-tagger.${NOVA_DOMAIN}`)"
+      traefik.http.routers.immich-pet-tagger.entrypoints: "websecure"
+      traefik.http.routers.immich-pet-tagger.tls: "true"
+      # The UI has no auth of its own (upstream warns not to expose it) — gate with
+      # Authelia. No Sablier: the hourly background poller must keep running.
+      traefik.http.routers.immich-pet-tagger.middlewares: "authelia@file"
+      traefik.http.services.immich-pet-tagger.loadbalancer.server.port: "8000"
+      homepage.group: "Media"
+      homepage.name: "Immich Pet Tagger"
+      homepage.icon: "immich.svg"
+      homepage.href: "https://immich-pet-tagger.${NOVA_DOMAIN}"
+      homepage.description: "Tags pets as people in Immich"
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "discord.notify"
+    networks:
+      - immich_default
+      - traefik_default
+
 volumes:
   immich-ml-model-cache:
   immich_power_tools_data:
+    external: true
+  immich_pet_tagger_data:
     external: true
