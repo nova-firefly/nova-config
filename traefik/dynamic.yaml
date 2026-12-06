@@ -209,7 +209,7 @@ http:
       priority: 10
       middlewares:
         - lan-only
-      service: homepage@docker
+      service: homepage-local
 
     # Catch-all for everything else on :80: redirect to https, same behavior
     # the entrypoint-level redirect used to provide before nova-local needed
@@ -279,3 +279,17 @@ http:
       loadBalancer:
         servers:
           - url: http://host.docker.internal:61208
+
+    # homepage is a regular container on traefik_default (not host-network), so
+    # it's normally reached via the Docker-provider-generated homepage@docker
+    # service. nova-local defines its own file-provider service instead,
+    # because referencing homepage@docker directly hit a startup race: if
+    # Traefik's file provider merges nova-local before the Docker provider has
+    # finished publishing homepage's service on first boot, the merge fails
+    # once and is never retried (nothing re-triggers it since homepage isn't
+    # restarting). A plain file-provider backend has no such cross-provider
+    # handshake to race.
+    homepage-local:
+      loadBalancer:
+        servers:
+          - url: http://homepage:3000
