@@ -223,6 +223,339 @@ http:
         - https-redirect
       service: noop@internal
 
+    # --- <service>.nova local mirrors -------------------------------------
+    # One router per dashboard card (homepage-local/services.yaml links to
+    # these), all on :80, lan-only, no authelia — same cookie-domain
+    # limitation as nova-local above, confirmed structural (Authelia's
+    # session cookie is scoped to NOVA_DOMAIN, so forwardAuth against any
+    # .nova host just redirect-loops against the login portal). This means
+    # every service below — including ones normally behind Authelia, like
+    # Actual Budget, Vikunja, Dockge, Arcane, Scrutiny — is reachable here
+    # with no login, gated only by the lan-only ipAllowList. Deliberate
+    # trade-off, confirmed with the user. Sablier-managed services keep their
+    # wake middleware (ordered after lan-only, so an out-of-range request
+    # can't wake the container); services.yaml descriptions note which ones.
+    # Keep this list in sync with homepage-local/services.yaml.
+    plex-nova:
+      rule: Host(`plex.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: plex
+
+    ha-nova:
+      rule: Host(`ha.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: ha
+
+    ma-nova:
+      rule: Host(`ma.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: ma
+
+    glances-nova:
+      rule: Host(`glances.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: glances
+
+    traefik-nova:
+      rule: Host(`traefik.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: api@internal
+
+    auth-nova:
+      rule: Host(`auth.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: auth-local
+
+    backrest-nova:
+      rule: Host(`backrest.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: backrest-local
+
+    hermes-nova:
+      rule: Host(`hermes.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: hermes-local
+
+    zwave-nova:
+      rule: Host(`zwave.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: zwave-local
+
+    immich-nova:
+      rule: Host(`immich.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: immich-local
+
+    immich-power-tools-nova:
+      rule: Host(`immich-power-tools.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+        - sablier-immich-power-tools
+      service: immich-power-tools-local
+
+    arcane-nova:
+      rule: Host(`arcane.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: arcane-local
+
+    dockge-nova:
+      rule: Host(`dockge.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: dockge-local
+
+    wud-nova:
+      rule: Host(`wud.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: wud-local
+
+    scrutiny-nova:
+      rule: Host(`scrutiny.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: scrutiny-local
+
+    bazarr-nova:
+      rule: Host(`bazarr.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: bazarr-local
+
+    seerr-nova:
+      rule: Host(`seerr.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: seerr-local
+
+    prowlarr-nova:
+      rule: Host(`prowlarr.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: prowlarr-local
+
+    radarr-nova:
+      rule: Host(`radarr.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: radarr-local
+
+    metube-nova:
+      rule: Host(`metube.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: metube-local
+
+    sonarr-nova:
+      rule: Host(`sonarr.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: sonarr-local
+
+    tautulli-nova:
+      rule: Host(`tautulli.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: tautulli-local
+
+    homescreen-hero-nova:
+      rule: Host(`homescreen-hero.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+        - sablier-homescreen-hero
+      service: homescreen-hero-local
+
+    qbittorrent-nova:
+      rule: Host(`qbittorrent.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: qbittorrent-local
+
+    movienight-nova:
+      rule: Host(`movienight.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: movienight-local
+
+    strava-hevy-nova:
+      rule: Host(`strava-hevy.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: strava-hevy-local
+
+    todoassist-nova:
+      rule: Host(`todoassist.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: todoassist-local
+
+    stirling-pdf-nova:
+      rule: Host(`stirling-pdf.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+        - sablier-stirling-pdf
+      service: stirling-pdf-local
+
+    vikunja-nova:
+      rule: Host(`vikunja.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+        - sablier-vikunja
+      service: vikunja-local
+
+    actual-nova:
+      rule: Host(`actual.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: actual-local
+
+    actual-mcp-nova:
+      rule: Host(`actual-mcp.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: actual-mcp-local
+
+    ntfy-nova:
+      rule: Host(`ntfy.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: ntfy-local
+
+    snapotter-nova:
+      rule: Host(`snapotter.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+        - sablier-snapotter
+      service: snapotter-local
+
+    shell-nova:
+      rule: Host(`shell.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: shell-local
+
+    status-nova:
+      rule: Host(`status.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: uptime-kuma-local
+
     plex:
       rule: Host(`plex.{{ env "NOVA_DOMAIN" }}`)
       entrypoints:
@@ -280,16 +613,137 @@ http:
         servers:
           - url: http://host.docker.internal:61208
 
-    # homepage is a regular container on traefik_default (not host-network), so
-    # it's normally reached via the Docker-provider-generated homepage@docker
-    # service. nova-local defines its own file-provider service instead,
-    # because referencing homepage@docker directly hit a startup race: if
-    # Traefik's file provider merges nova-local before the Docker provider has
-    # finished publishing homepage's service on first boot, the merge fails
-    # once and is never retried (nothing re-triggers it since homepage isn't
-    # restarting). A plain file-provider backend has no such cross-provider
-    # handshake to race.
+    # Dedicated local-only dashboard container (homepage-local in
+    # infra/compose.yaml), not the public `homepage` container — its
+    # services.yaml is hand-authored with .nova links instead of Docker-label
+    # discovered .NOVA_DOMAIN ones. Defined as a plain file-provider backend
+    # (not homepage-local@docker) so there's no cross-provider handshake to
+    # race: referencing a Docker-provider service from a file-provider router
+    # that merges before the Docker provider finishes its first publish fails
+    # once and is never retried, which is exactly what broke this route the
+    # first time it pointed at homepage@docker.
     homepage-local:
       loadBalancer:
         servers:
-          - url: http://homepage:3000
+          - url: http://homepage-local:3000
+
+    auth-local:
+      loadBalancer:
+        servers:
+          - url: http://authelia:9091
+    backrest-local:
+      loadBalancer:
+        servers:
+          - url: http://backrest:9898
+    hermes-local:
+      loadBalancer:
+        servers:
+          - url: http://hermes:9119
+    zwave-local:
+      loadBalancer:
+        servers:
+          - url: http://zwave-js-ui:8091
+    immich-local:
+      loadBalancer:
+        servers:
+          - url: http://immich_server:2283
+    immich-power-tools-local:
+      loadBalancer:
+        servers:
+          - url: http://immich_power_tools:3000
+    arcane-local:
+      loadBalancer:
+        servers:
+          - url: http://arcane:3552
+    dockge-local:
+      loadBalancer:
+        servers:
+          - url: http://dockge:5001
+    wud-local:
+      loadBalancer:
+        servers:
+          - url: http://wud:3000
+    scrutiny-local:
+      loadBalancer:
+        servers:
+          - url: http://scrutiny:8080
+    bazarr-local:
+      loadBalancer:
+        servers:
+          - url: http://bazarr:6767
+    seerr-local:
+      loadBalancer:
+        servers:
+          - url: http://seerr:5055
+    prowlarr-local:
+      loadBalancer:
+        servers:
+          - url: http://prowlarr:9696
+    radarr-local:
+      loadBalancer:
+        servers:
+          - url: http://radarr:7878
+    metube-local:
+      loadBalancer:
+        servers:
+          - url: http://metube:8081
+    sonarr-local:
+      loadBalancer:
+        servers:
+          - url: http://sonarr:8989
+    tautulli-local:
+      loadBalancer:
+        servers:
+          - url: http://tautulli:8181
+    homescreen-hero-local:
+      loadBalancer:
+        servers:
+          - url: http://homescreen-hero:8000
+    qbittorrent-local:
+      loadBalancer:
+        servers:
+          - url: http://gluetun:8090
+    movienight-local:
+      loadBalancer:
+        servers:
+          - url: http://movienight-frontend:80
+    strava-hevy-local:
+      loadBalancer:
+        servers:
+          - url: http://strava-hevy:8000
+    todoassist-local:
+      loadBalancer:
+        servers:
+          - url: http://todoassist:8000
+    stirling-pdf-local:
+      loadBalancer:
+        servers:
+          - url: http://stirling-pdf:8080
+    vikunja-local:
+      loadBalancer:
+        servers:
+          - url: http://vikunja:3456
+    actual-local:
+      loadBalancer:
+        servers:
+          - url: http://actual:5006
+    actual-mcp-local:
+      loadBalancer:
+        servers:
+          - url: http://actual-mcp:3000
+    ntfy-local:
+      loadBalancer:
+        servers:
+          - url: http://ntfy:80
+    snapotter-local:
+      loadBalancer:
+        servers:
+          - url: http://snapotter:1349
+    shell-local:
+      loadBalancer:
+        servers:
+          - url: http://shell:7681
+    uptime-kuma-local:
+      loadBalancer:
+        servers:
+          - url: http://uptime-kuma:3001

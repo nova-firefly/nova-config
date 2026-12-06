@@ -12,6 +12,7 @@ nova-config/
 ├── <stack>/.env -> ../.env        # Symlink so docker compose finds shared env from each stack dir
 ├── traefik/dynamic.yaml           # Routes for host-mode services (not Docker-discoverable)
 ├── homepage/                      # Dashboard config (settings/services/widgets YAML)
+├── homepage-local/                # Second dashboard for http://nova (LAN-only, .nova links, hand-authored)
 ├── claude-dev/                    # Dev container running `claude remote-control` 24/7
 └── movienight/                    # Stack dir; images pulled from GHCR (built by CI in upstream repo)
 ```

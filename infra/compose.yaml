@@ -74,7 +74,7 @@ services:
     image: "ghcr.io/gethomepage/homepage:latest"
     environment:
       - "TZ=${TZ}"
-      - "HOMEPAGE_ALLOWED_HOSTS=${NOVA_HOSTNAME}:3000,${NOVA_HOSTNAME},${NOVA_DOMAIN}:3000,home.${NOVA_DOMAIN}"
+      - "HOMEPAGE_ALLOWED_HOSTS=${NOVA_HOSTNAME}:3000,${NOVA_DOMAIN}:3000,home.${NOVA_DOMAIN}"
     labels:
       traefik.enable: "true"
       traefik.http.routers.homepage.rule: "Host(`home.${NOVA_DOMAIN}`)"
@@ -96,6 +96,35 @@ services:
       - "/data1:/data1:ro"
       - "/data2:/data2:ro"
       - "/data3:/data3:ro"
+
+  # Second, local-only dashboard for the http://nova route (see nova-local
+  # router in traefik/dynamic.yaml). Can't just reuse `homepage` with a local
+  # href override — Docker labels are a single value per container, so one
+  # label set can't serve two different hrefs depending on how the dashboard
+  # was reached. Hand-authored services.yaml with .nova links instead of
+  # Docker-label discovery, so the public dashboard's .NOVA_DOMAIN links
+  # (which must keep working when away from home) stay untouched.
+  homepage-local:
+    container_name: "homepage-local"
+    environment:
+      - "TZ=${TZ}"
+      - "HOMEPAGE_ALLOWED_HOSTS=${NOVA_HOSTNAME}"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    image: "ghcr.io/gethomepage/homepage:latest"
+    labels:
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "discord.notify"
+    networks:
+      - "traefik_default"
+    restart: "unless-stopped"
+    volumes:
+      - "../homepage-local:/app/config"
 
   arcane:
     container_name: "arcane"

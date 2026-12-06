@@ -1,0 +1,160 @@
+---
+# Hand-authored (not Docker-label-discovered, unlike ../homepage) so these
+# links point at the .nova local mirrors in traefik/dynamic.yaml instead of
+# the public .NOVA_DOMAIN hosts. Keep in sync with that file's <service>-nova
+# routers when adding/removing a service — see context/stacks.md.
+- Infrastructure:
+    - Authelia:
+        href: http://auth.nova
+        icon: authelia.svg
+        description: Authentication Portal
+    - Arcane:
+        href: http://arcane.nova
+        icon: arcane.svg
+        description: Container Management
+    - Dockge:
+        href: http://dockge.nova
+        icon: dockge.png
+        description: Compose stack manager
+    - Traefik:
+        href: http://traefik.nova
+        icon: traefik.svg
+        description: Reverse Proxy Dashboard
+    - Glances:
+        href: http://glances.nova
+        icon: glances.png
+        description: System Monitoring
+    - WUD:
+        href: http://wud.nova
+        icon: whats-up-docker.png
+        description: Container Update Notifications
+    - Scrutiny:
+        href: http://scrutiny.nova
+        icon: scrutiny.png
+        description: Hard Drive Health (S.M.A.R.T.)
+    - Backrest:
+        href: http://backrest.nova
+        icon: backrest.png
+        description: Backup Management
+    - ntfy:
+        href: http://ntfy.nova
+        icon: ntfy.svg
+        description: Push Notifications
+    - Shell:
+        href: http://shell.nova
+        icon: mdi-console-line
+        description: Browser terminal
+    - Uptime Kuma:
+        href: http://status.nova
+        icon: uptime-kuma.svg
+        description: Service Uptime Monitoring
+
+- Media:
+    - Seerr:
+        href: http://seerr.nova
+        icon: seerr.svg
+        description: Media Requests
+    - Plex:
+        href: http://plex.nova
+        icon: plex.svg
+        description: Media Server
+    - Tautulli:
+        href: http://tautulli.nova
+        icon: tautulli.svg
+        description: Plex Monitoring
+    - Homescreen Hero:
+        href: http://homescreen-hero.nova
+        icon: plex.svg
+        description: Plex Dashboard & Collection Manager — on-demand · click to wake
+    - Immich:
+        href: http://immich.nova
+        icon: immich.svg
+        description: Photo Management
+    - Immich Power Tools:
+        href: http://immich-power-tools.nova
+        icon: immich.svg
+        description: Immich Library Organizer — on-demand · click to wake
+
+- Downloads:
+    - Bazarr:
+        href: http://bazarr.nova
+        icon: bazarr.svg
+        description: Subtitle Management
+    - Prowlarr:
+        href: http://prowlarr.nova
+        icon: prowlarr.svg
+        description: Indexer Management
+    - Radarr:
+        href: http://radarr.nova
+        icon: radarr.svg
+        description: Movie Management
+    - MeTube:
+        href: http://metube.nova
+        icon: metube.png
+        description: YouTube downloads for Radarr import
+    - Sonarr:
+        href: http://sonarr.nova
+        icon: sonarr.svg
+        description: TV Show Management
+    - qBittorrent:
+        href: http://qbittorrent.nova
+        icon: qbittorrent.svg
+        description: Torrent Client
+
+- Tools:
+    - MovieNight:
+        href: http://movienight.nova
+        icon: mdi-popcorn
+        description: Movie Suggestion App
+    - Strava → Hevy:
+        href: http://strava-hevy.nova
+        icon: strava.svg
+        description: Always-on Strava → Hevy import
+    - Todoassist:
+        href: http://todoassist.nova
+        icon: todoist.svg
+        description: Todoist automation add-ons
+    - Stirling PDF:
+        href: http://stirling-pdf.nova
+        icon: stirling-pdf.svg
+        description: PDF Manipulation — on-demand · click to wake
+    - Vikunja:
+        href: http://vikunja.nova
+        icon: vikunja.svg
+        description: Task Management — on-demand · click to wake
+    - Actual Budget:
+        href: http://actual.nova
+        icon: actual-budget.svg
+        description: Budgeting
+    - Actual Budget MCP:
+        href: http://actual-mcp.nova
+        icon: actual-budget.svg
+        description: Actual Budget MCP connector (SSE)
+    - SnapOtter:
+        href: http://snapotter.nova
+        icon: mdi-image-edit
+        description: Image manipulation — on-demand · click to wake
+
+- Development:
+    - Claude Dev:
+        href: https://claude.ai/code
+        icon: mdi-robot
+        description: Claude Code Remote Control on nova
+    - Hermes Agent:
+        href: http://hermes.nova
+        icon: mdi-robot
+        description: Self-hosted AI agent (Nous Research)
+
+- Home Automation:
+    - Home Assistant:
+        href: http://ha.nova
+        icon: home-assistant.svg
+        description: Smart Home Control
+    - Music Assistant:
+        href: http://ma.nova
+        icon: music-assistant.svg
+        description: Music Player
+    - Z-Wave JS UI:
+        href: http://zwave.nova
+        icon: z-wave-js-ui.png
+        description: Z-Wave Device Management
