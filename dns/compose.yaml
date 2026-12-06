@@ -1,0 +1,85 @@
+# DNS Stack - Local resolver for *.nova (AdGuard Home)
+# Usage: ./nova.sh up dns   (or: docker compose -f dns/compose.yaml up -d)
+# Requires .env file for: NOVA_DOMAIN
+#
+# Why this exists: the Lumen C4000 gateway doesn't support NAT loopback, so
+# LAN clients can't reach *.NOVA_DOMAIN locally (see traefik/dynamic.yaml and
+# context/stacks.md for the nova-local / <service>-nova routers that were
+# added as a workaround). Those routers are unreachable without something
+# that resolves *.nova to the host's LAN IP — nothing does, by default
+# (single-label `nova` already resolves via NetBIOS/mDNS-style LAN name
+# resolution, but that mechanism doesn't extend to multi-label names like
+# `sonarr.nova`). AdGuard Home's DNS rewrites fill that gap.
+#
+# Bootstrap (after first `nova.sh up dns`):
+#   1. docker volume create adguard_work && docker volume create adguard_conf
+#      (must exist BEFORE first `up` — see External volumes below)
+#   2. First boot has no config yet, so AdGuard's setup wizard listens on
+#      container port 3000 directly (not yet behind Authelia) — reach it at
+#      http://<nova's LAN IP>:3000 once, from the LAN, to complete setup.
+#      Keep the web UI on port 3000 and DNS on port 53 when the wizard asks
+#      (matches the Traefik label below and the port mapping here). Set an
+#      admin password you're comfortable existing outside Authelia for this
+#      one brief bootstrap window.
+#   3. In AdGuard's UI: Filters -> DNS rewrites -> Add:
+#        Domain: nova              Answer: <nova's LAN IP>
+#        Domain: *.nova            Answer: <nova's LAN IP>
+#   4. Test BEFORE touching the router: manually set one device's DNS server
+#      to nova's LAN IP, confirm both normal browsing and http://sonarr.nova
+#      still work. Only then point the router's DHCP-assigned DNS at it —
+#      getting this wrong affects DNS resolution for every device on the LAN,
+#      not just the .nova routes.
+#   5. Once confirmed, update the router's DHCP DNS setting to nova's LAN IP
+#      (keep a secondary public resolver like 1.1.1.1 as a fallback entry if
+#      the router allows one, so a dns container outage doesn't take down
+#      LAN-wide internet access).
+
+name: dns
+
+networks:
+  traefik_default:
+    external: true
+    name: "traefik_default"
+
+services:
+  adguard:
+    container_name: "adguard"
+    image: "adguard/adguardhome:latest"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.adguard.rule: "Host(`dns.${NOVA_DOMAIN}`)"
+      traefik.http.routers.adguard.entrypoints: "websecure"
+      traefik.http.routers.adguard.tls: "true"
+      traefik.http.routers.adguard.middlewares: "authelia@file"
+      traefik.http.services.adguard.loadbalancer.server.port: "3000"
+      homepage.group: "Infrastructure"
+      homepage.name: "AdGuard Home"
+      homepage.icon: "adguard-home.svg"
+      homepage.href: "https://dns.${NOVA_DOMAIN}"
+      homepage.description: "Local DNS resolver for *.nova + ad blocking"
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "discord.notify"
+    networks:
+      - "traefik_default"
+    ports:
+      - "53:53/tcp"
+      - "53:53/udp"
+    restart: "unless-stopped"
+    volumes:
+      - "adguard_work:/opt/adguardhome/work"
+      - "adguard_conf:/opt/adguardhome/conf"
+
+volumes:
+  adguard_work:
+    external: true
+    name: "adguard_work"
+  adguard_conf:
+    external: true
+    name: "adguard_conf"

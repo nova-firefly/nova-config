@@ -7,6 +7,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | Stack | File | Services |
 |-------|------|----------|
 | infra | infra/compose.yaml | traefik, homepage, homepage-local, arcane, dockge, duckdns, glances, volume-sharer, wud, scrutiny, socket-proxy, socket-proxy-sablier, sablier, runners-socket-proxy, nova-config-sync, runner-nova-config, runner-movienight, runner-todoassist |
+| dns | dns/compose.yaml | adguard |
 | authelia | authelia/compose.yaml | authelia, redis |
 | media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, metube, decluttarr, recyclarr, homescreen-hero |
 | immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools |
@@ -59,6 +60,22 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 **Required env:** `GH_PAT` for the three runner containers (fine-grained PAT scoped to all three runner repos with `Administration: write`). See `context/runners.md` for setup, digest pinning, rotation, and troubleshooting.
 
 **WUD mode:** notify-only (Discord). Manual deploys via Arcane UI or `nova.sh update`. Runner images are explicitly `wud.watch: "false"` — they are digest-pinned and updated only via deliberate PRs.
+
+---
+
+## dns stack (`dns/compose.yaml`)
+
+| Service | Image | Port(s) | Route | Notes |
+|---|---|---|---|---|
+| adguard | adguard/adguardhome:latest | 53 (tcp+udp, host-published), 3000 (web UI) | dns.NOVA_DOMAIN (+ dns.nova) | Local DNS resolver; exists specifically to make `*.nova` resolve on the LAN (see `<service>-nova` routers in `traefik/dynamic.yaml`) |
+
+Split into its own stack (not folded into `infra`) because its blast radius is different — taking it down affects LAN-wide DNS resolution for every device, not just the reverse-proxy/dashboard stack.
+
+**Bootstrap:** `docker volume create adguard_work && docker volume create adguard_conf` before first `nova.sh up dns` (external volumes, not auto-created). First boot has no `AdGuardHome.yaml` yet, so the setup wizard listens on container port 3000 directly — reach it at `http://<nova's LAN IP>:3000` once to complete setup (admin password, confirm web UI stays on 3000 / DNS on 53 to match the Traefik label and port mapping here). Then add DNS rewrites for `nova` and `*.nova` → nova's LAN IP.
+
+**Why this exists:** the Lumen C4000 gateway doesn't support NAT loopback, so LAN clients can't reach `*.NOVA_DOMAIN` directly (see `context/docker-access.md`/session history — there's no written runbook doc for this yet beyond this file and `traefik/dynamic.yaml`'s comments). `nova` itself already resolves via NetBIOS/mDNS-style single-label LAN resolution, but that doesn't extend to multi-label names like `sonarr.nova` — hence a real DNS resolver with a wildcard rewrite.
+
+**Before pointing the router's DHCP DNS setting here:** test by manually setting one device's DNS server to nova's LAN IP first. Getting this wrong breaks DNS for every device on the LAN, not just the `.nova` routes — keep a public resolver (e.g. 1.1.1.1) as a secondary/fallback DNS entry in the router if it allows one.
 
 ---
 

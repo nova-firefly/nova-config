@@ -547,6 +547,15 @@ http:
         - lan-only
       service: shell-local
 
+    dns-nova:
+      rule: Host(`dns.nova`)
+      entrypoints:
+        - web
+      priority: 10
+      middlewares:
+        - lan-only
+      service: adguard-local
+
     status-nova:
       rule: Host(`status.nova`)
       entrypoints:
@@ -747,3 +756,7 @@ http:
       loadBalancer:
         servers:
           - url: http://uptime-kuma:3001
+    adguard-local:
+      loadBalancer:
+        servers:
+          - url: http://adguard:3000

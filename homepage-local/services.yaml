@@ -48,6 +48,10 @@
         href: http://status.nova
         icon: uptime-kuma.svg
         description: Service Uptime Monitoring
+    - AdGuard Home:
+        href: http://dns.nova
+        icon: adguard-home.svg
+        description: Local DNS resolver for *.nova + ad blocking
 
 - Media:
     - Seerr:
