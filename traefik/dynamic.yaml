@@ -196,9 +196,9 @@ http:
 
   routers:
     # Plain-HTTP local access to the dashboard as `http://nova`, bypassing the
-    # duckdns domain entirely — the Lumen C4000 gateway doesn't support NAT
-    # loopback, so LAN clients resolving the public *.NOVA_DOMAIN hostnames just
-    # time out trying to hairpin back through it. `nova` already resolves to
+    # duckdns domain entirely — the LAN's router (Quantum Fiber Q1000K) doesn't
+    # support NAT loopback, so LAN clients resolving the public *.NOVA_DOMAIN
+    # hostnames just time out trying to hairpin back through it. `nova` already resolves to
     # the host's LAN IP locally, so this never touches the router at all. No
     # TLS (no cert covers a bare LAN hostname) and no authelia (see lan-only
     # middleware comment above) — ipAllowList is what keeps this LAN-only.

@@ -2,8 +2,13 @@
 # Usage: ./nova.sh up dns   (or: docker compose -f dns/compose.yaml up -d)
 # Requires .env file for: NOVA_DOMAIN
 #
-# Why this exists: the Lumen C4000 gateway doesn't support NAT loopback, so
-# LAN clients can't reach *.NOVA_DOMAIN locally (see traefik/dynamic.yaml and
+# Why this exists: the LAN's router (Quantum Fiber Q1000K — confirmed via
+# `ip route`/traceroute to be the actual NAT boundary; an earlier "Lumen
+# C4000" reference was a mix-up, no such device is in the active path) has
+# no confirmed NAT loopback/hairpin NAT support, and its DNS Host Mapping
+# field caps at 20 characters (confirmed by directly testing it), too short
+# for any real *.NOVA_DOMAIN hostname. So LAN clients can't reach
+# *.NOVA_DOMAIN locally (see traefik/dynamic.yaml and
 # context/stacks.md for the nova-local / <service>-nova routers that were
 # added as a workaround). Those routers are unreachable without something
 # that resolves *.nova to the host's LAN IP — nothing does, by default
@@ -47,10 +52,12 @@
 #      still work. Only then point the router's DHCP-assigned DNS at it —
 #      getting this wrong affects DNS resolution for every device on the LAN,
 #      not just the .nova routes.
-#   5. Once confirmed, update the router's DHCP DNS setting to nova's LAN IP
-#      (keep a secondary public resolver like 1.1.1.1 as a fallback entry if
-#      the router allows one, so a dns container outage doesn't take down
-#      LAN-wide internet access).
+#   5. Once confirmed, on the Q1000K admin UI (192.168.0.1 or http://modem):
+#      Advanced Setup -> LAN Settings -> DHCP Settings -> set "DHCP DNS Type"
+#      to "Custom Servers" -> Primary DNS = nova's LAN IP, Secondary DNS =
+#      1.1.1.1 (or another public resolver). The secondary is important: if
+#      the dns stack/host ever goes down, clients fail over to it instead of
+#      losing all DNS resolution LAN-wide, not just the .nova routes.
 
 name: dns
 
