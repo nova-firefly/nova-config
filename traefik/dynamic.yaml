@@ -600,6 +600,17 @@ http:
       middlewares:
         - authelia
 
+    dns:
+      rule: Host(`dns.{{ env "NOVA_DOMAIN" }}`)
+      entrypoints:
+        - websecure
+      tls: {}
+      service: adguard-local
+      middlewares:
+        - authelia
+      # AdGuard Home: network_mode: host (see dns/compose.yaml for why), so no
+      # Docker-label Traefik discovery — routed manually like plex/ha/ma/glances.
+
   services:
     plex:
       loadBalancer:
@@ -759,4 +770,5 @@ http:
     adguard-local:
       loadBalancer:
         servers:
-          - url: http://adguard:3000
+          - url: http://host.docker.internal:3000
+        passHostHeader: true
