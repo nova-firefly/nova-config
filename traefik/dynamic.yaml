@@ -770,5 +770,5 @@ http:
     adguard-local:
       loadBalancer:
         servers:
-          - url: http://host.docker.internal:3000
+          - url: http://host.docker.internal:3001
         passHostHeader: true

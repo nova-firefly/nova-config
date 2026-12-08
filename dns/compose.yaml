@@ -28,11 +28,17 @@
 #   1. docker volume create adguard_work && docker volume create adguard_conf
 #      (must exist BEFORE first `up` — see External volumes below)
 #   2. First boot has no config yet, so AdGuard's setup wizard listens on
-#      port 3000 directly on the host (not yet behind Authelia) — reach it at
-#      http://<nova's LAN IP>:3000 once, from the LAN, to complete setup. Keep
-#      the web UI on port 3000 and DNS on port 53 when the wizard asks (matches
-#      traefik/dynamic.yaml's adguard-local service). Set an admin password
-#      you're comfortable existing outside Authelia for this bootstrap window.
+#      port 3001 directly on the host (not yet behind Authelia) — reach it at
+#      http://<nova's LAN IP>:3001 once, from the LAN, to complete setup. Keep
+#      the web UI on port 3001 and DNS on port 53 when the wizard asks (matches
+#      the --web-addr flag below and traefik/dynamic.yaml's adguard-local
+#      service). Set an admin password you're comfortable existing outside
+#      Authelia for this bootstrap window.
+#      (Not 3000 — host networking means AdGuard's default port competes
+#      directly with every other host-published port, and homepage already
+#      publishes 3000 for direct-LAN access. Confirmed via the panic in
+#      `docker logs adguard`: "listen tcp 0.0.0.0:3000: bind: address already
+#      in use" the moment it switched to network_mode: host.)
 #   3. In AdGuard's UI: Filters -> DNS rewrites -> Add:
 #        Domain: nova              Answer: <nova's LAN IP>
 #        Domain: *.nova            Answer: <nova's LAN IP>
@@ -51,9 +57,11 @@ name: dns
 services:
   adguard:
     container_name: "adguard"
+    command:
+      - "--web-addr=0.0.0.0:3001"
     image: "adguard/adguardhome:latest"
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/ >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3

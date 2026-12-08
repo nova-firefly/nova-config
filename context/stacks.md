@@ -67,13 +67,13 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 
 | Service | Image | Port(s) | Route | Notes |
 |---|---|---|---|---|
-| adguard | adguard/adguardhome:latest | 53 (tcp+udp), 3000 (web UI) — `network_mode: host` | dns.NOVA_DOMAIN (+ dns.nova) | Local DNS resolver; exists specifically to make `*.nova` resolve on the LAN (see `<service>-nova` routers in `traefik/dynamic.yaml`) |
+| adguard | adguard/adguardhome:latest | 53 (tcp+udp), 3001 (web UI) — `network_mode: host` | dns.NOVA_DOMAIN (+ dns.nova) | Local DNS resolver; exists specifically to make `*.nova` resolve on the LAN (see `<service>-nova` routers in `traefik/dynamic.yaml`) |
 
 Split into its own stack (not folded into `infra`) because its blast radius is different — taking it down affects LAN-wide DNS resolution for every device, not just the reverse-proxy/dashboard stack.
 
-**`network_mode: host`, not `traefik_default`:** publishing host port 53 from a container on a Docker bridge network collides with Docker's own embedded DNS, which already binds port 53 on every bridge network's gateway IP — confirmed by ruling out everything else first (stale container, stale iptables/nft/ip6tables nat rules, portallocator state via a full `dockerd` restart, orphaned `docker-proxy` processes — all clean, yet the bind still failed identically every time). Same reason `plex`/`ha`/`ma`/`glances` run host-networked: routed manually via `dynamic.yaml` (`dns` + `dns-nova` routers → `adguard-local` service → `http://host.docker.internal:3000`) instead of `traefik.*` labels, though `homepage.*` labels still work fine on a host-network container.
+**`network_mode: host`, not `traefik_default`:** publishing host port 53 from a container on a Docker bridge network collides with Docker's own embedded DNS, which already binds port 53 on every bridge network's gateway IP — confirmed by ruling out everything else first (stale container, stale iptables/nft/ip6tables nat rules, portallocator state via a full `dockerd` restart, orphaned `docker-proxy` processes — all clean, yet the bind still failed identically every time). Same reason `plex`/`ha`/`ma`/`glances` run host-networked: routed manually via `dynamic.yaml` (`dns` + `dns-nova` routers → `adguard-local` service → `http://host.docker.internal:3001`) instead of `traefik.*` labels, though `homepage.*` labels still work fine on a host-network container.
 
-**Bootstrap:** `docker volume create adguard_work && docker volume create adguard_conf` before first `nova.sh up dns` (external volumes, not auto-created). First boot has no `AdGuardHome.yaml` yet, so the setup wizard listens on port 3000 directly on the host — reach it at `http://<nova's LAN IP>:3000` once to complete setup (admin password, confirm web UI stays on 3000 / DNS on 53 to match `dynamic.yaml`'s `adguard-local` service). Then add DNS rewrites for `nova` and `*.nova` → nova's LAN IP.
+**Bootstrap:** `docker volume create adguard_work && docker volume create adguard_conf` before first `nova.sh up dns` (external volumes, not auto-created). First boot has no `AdGuardHome.yaml` yet, so the setup wizard listens on port 3001 directly on the host — reach it at `http://<nova's LAN IP>:3001` once to complete setup (admin password, confirm web UI stays on 3001 / DNS on 53 to match `dynamic.yaml`'s `adguard-local` service). Then add DNS rewrites for `nova` and `*.nova` → nova's LAN IP.
 
 **Why this exists:** the Lumen C4000 gateway doesn't support NAT loopback, so LAN clients can't reach `*.NOVA_DOMAIN` directly (see `context/docker-access.md`/session history — there's no written runbook doc for this yet beyond this file and `traefik/dynamic.yaml`'s comments). `nova` itself already resolves via NetBIOS/mDNS-style single-label LAN resolution, but that doesn't extend to multi-label names like `sonarr.nova` — hence a real DNS resolver with a wildcard rewrite.
 
@@ -607,7 +607,7 @@ Routes for host-mode services that Docker provider can't discover, plus global m
 - `ha.NOVA_DOMAIN` → `host.docker.internal:8123` (Home Assistant)
 - `ma.NOVA_DOMAIN` → `host.docker.internal:8095` (Music Assistant)
 - `glances.NOVA_DOMAIN` → `host.docker.internal:61208` (Glances) — protected by `authelia@file`
-- `dns.NOVA_DOMAIN` → `host.docker.internal:3000` (AdGuard Home, `adguard-local` service) — protected by `authelia@file`; host-networked for the port-53/embedded-DNS reason in the `dns` stack section above
+- `dns.NOVA_DOMAIN` → `host.docker.internal:3001` (AdGuard Home, `adguard-local` service) — protected by `authelia@file`; host-networked for the port-53/embedded-DNS reason in the `dns` stack section above
 - `authelia` middleware — forwardAuth to `http://authelia:9091/api/authz/forward-auth`
 - Per-service `sablier-<service>` middlewares — one per on-demand container for independent wake/sleep lifecycles: `sablier-stirling-pdf`, `sablier-vikunja`, `sablier-snapotter`, `sablier-immich-power-tools`, `sablier-homescreen-hero`
 - `actual-mcp-sse` middleware — rate limit for the public Actual Budget MCP (SSE) route (not behind Authelia; bearer-token auth). See `context/actual-mcp.md`.
