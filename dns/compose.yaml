@@ -58,7 +58,8 @@ services:
   adguard:
     container_name: "adguard"
     command:
-      - "--web-addr=0.0.0.0:3001"
+      - "--web-addr"
+      - "0.0.0.0:3001"
     image: "adguard/adguardhome:latest"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3001/ >/dev/null || exit 1"]
