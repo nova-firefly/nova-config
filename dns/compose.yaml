@@ -64,7 +64,21 @@ name: dns
 services:
   adguard:
     container_name: "adguard"
+    # The image's entrypoint is a direct binary exec (no wrapper script that
+    # appends args to a default CMD), so specifying `command:` here REPLACES
+    # the image's default args entirely -- it doesn't layer on top. An
+    # earlier version of this only added --web-addr, which silently dropped
+    # the --config/--work-dir flags the image normally supplies by default,
+    # so AdGuardHome fell back to its own internal default paths instead of
+    # the mounted volumes below. Config never persisted as a result: every
+    # restart looked like a fresh install (first-run wizard every time), and
+    # the DNS rewrites configured through that wizard vanished on the next
+    # restart. All four flags must be listed explicitly now.
     command:
+      - "--work-dir"
+      - "/opt/adguardhome/work"
+      - "--config"
+      - "/opt/adguardhome/conf/AdGuardHome.yaml"
       - "--web-addr"
       - "0.0.0.0:3001"
     image: "adguard/adguardhome:latest"
