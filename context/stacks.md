@@ -84,6 +84,8 @@ Then add DNS rewrites for `NOVA_DOMAIN` and `*.NOVA_DOMAIN` → nova's LAN IP (F
 
 **Before pointing the router's DHCP DNS setting here:** test by manually setting one device's DNS server to nova's LAN IP first (confirm both external sites and `*.NOVA_DOMAIN` resolve correctly, and that DNS still works if the `adguard` container is briefly stopped — proving the fallback actually kicks in). Once confirmed, on the Q1000K admin UI (`192.168.0.1` or `http://modem`): **Advanced Setup → LAN Settings → DHCP Settings → DHCP DNS Type: Custom Servers**, Primary DNS = nova's LAN IP, Secondary DNS = `1.1.1.1` (or another public resolver). The secondary matters: if the `dns` stack or host goes down, clients fail over to it instead of losing all DNS resolution LAN-wide.
 
+**Blocklist:** just **OISD Big** (`https://big.oisd.nl`, also in AdGuard's built-in Filters → DNS blocklists picker). Chosen specifically because it prioritizes zero false positives over maximum coverage — maintainers actively remove entries that break real sites/apps — unlike HaGeZi's more aggressive Pro++/Ultimate tiers, which trade that safety for more tracker coverage. Deliberately not stacking OISD with StevenBlack's hosts list or similar; they overlap heavily and add maintenance overhead without real coverage gain. If something ever does break (a streaming app, a TV's casting feature), AdGuard's Query Log shows exactly which domain got blocked — allowlist it there rather than pre-guessing breakage with a more conservative list upfront.
+
 ---
 
 ## authelia stack (`authelia/compose.yaml`)
