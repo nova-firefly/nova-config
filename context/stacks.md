@@ -7,6 +7,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | Stack | File | Services |
 |-------|------|----------|
 | infra | infra/compose.yaml | traefik, homepage, arcane, dockge, duckdns, glances, volume-sharer, wud, scrutiny, socket-proxy, socket-proxy-sablier, sablier, runners-socket-proxy, nova-config-sync, runner-nova-config, runner-movienight, runner-todoassist |
+| dns | dns/compose.yaml | adguard |
 | authelia | authelia/compose.yaml | authelia, redis |
 | media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, metube, decluttarr, recyclarr, homescreen-hero |
 | immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools |
@@ -30,7 +31,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | Service | Image | Port(s) | URL | Notes |
 |---------|-------|---------|-----|-------|
 | traefik | traefik:v3.6 | 80, 443 | traefik.NOVA_DOMAIN | Wildcard TLS via DuckDNS DNS-01 challenge |
-| homepage | ghcr.io/gethomepage/homepage | 3000 | home.NOVA_DOMAIN | Dashboard; reads Docker labels + `../homepage/` config (root-level dir) |
+| homepage | ghcr.io/gethomepage/homepage | 3000 | home.NOVA_DOMAIN | Dashboard; reads Docker labels + `../homepage/` config (root-level dir). Also reachable from the LAN at the same URL via the `dns` stack's DNS rewrite — no separate local dashboard needed. |
 | arcane | ghcr.io/getarcaneapp/arcane | 3552 | arcane.NOVA_DOMAIN | Container management UI (per-container) |
 | dockge | louislam/dockge:1 | 5001 | dockge.NOVA_DOMAIN | Compose stack manager (per-stack); mobile-friendly; reads/writes `<stack>/compose.yaml` on disk via **identity-mapped** `${NOVA_CONFIG_PATH}:${NOVA_CONFIG_PATH}` mount (host path = in-container path) so `../foo` bind-mounts in stack files resolve identically inside Dockge and on the host |
 | duckdns | lscr.io/linuxserver/duckdns | — | — | Dynamic DNS updater |
@@ -58,6 +59,30 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 **Required env:** `GH_PAT` for the three runner containers (fine-grained PAT scoped to all three runner repos with `Administration: write`). See `context/runners.md` for setup, digest pinning, rotation, and troubleshooting.
 
 **WUD mode:** notify-only (Discord). Manual deploys via Arcane UI or `nova.sh update`. Runner images are explicitly `wud.watch: "false"` — they are digest-pinned and updated only via deliberate PRs.
+
+---
+
+## dns stack (`dns/compose.yaml`)
+
+| Service | Image | Port(s) | Route | Notes |
+|---|---|---|---|---|
+| adguard | adguard/adguardhome:latest | 53 (tcp+udp), 3001 (web UI) — `network_mode: host` | dns.NOVA_DOMAIN | Local DNS resolver; exists specifically to make `*.NOVA_DOMAIN` resolve to nova's LAN IP for devices on the LAN (DNS rewrite, not a Traefik route) |
+
+Split into its own stack (not folded into `infra`) because its blast radius is different — taking it down affects LAN-wide DNS resolution for every device, not just the reverse-proxy/dashboard stack. Router DHCP hands out nova's LAN IP as primary DNS with a public resolver (e.g. `1.1.1.1`) as secondary, so an outage here degrades gracefully instead of breaking LAN-wide DNS — see the fallback/failover note below.
+
+**`network_mode: host`, not `traefik_default`:** publishing host port 53 from a container on a Docker bridge network collides with Docker's own embedded DNS, which already binds port 53 on every bridge network's gateway IP — confirmed by ruling out everything else first (stale container, stale iptables/nft/ip6tables nat rules, portallocator state via a full `dockerd` restart, orphaned `docker-proxy` processes — all clean, yet the bind still failed identically every time). Same reason `plex`/`ha`/`ma`/`glances` run host-networked: routed manually via `dynamic.yaml` (`dns` router → `adguard-local` service → `http://host.docker.internal:3001`) instead of `traefik.*` labels, though `homepage.*` labels still work fine on a host-network container.
+
+**`command:` note:** the image's entrypoint execs the binary directly (no wrapper script appending args to a default CMD), so `command:` in compose fully *replaces* the image's default args rather than layering on top. The `command:` here must always include `--work-dir /opt/adguardhome/work --config /opt/adguardhome/conf/AdGuardHome.yaml` alongside `--web-addr` — omitting the first two silently drops config persistence (AdGuardHome falls back to internal default paths instead of the mounted volumes, so every restart looks like a fresh install and any DNS rewrites configured through the wizard vanish on the next restart). Learned this the hard way; don't trim this list down to "just the flag you need."
+
+**Bootstrap:** `docker volume create adguard_work && docker volume create adguard_conf` before first `nova.sh up dns` (external volumes, not auto-created). First boot has no `AdGuardHome.yaml` yet, so the setup wizard listens on port 3001 directly on the host — reach it at `http://<nova's LAN IP>:3001` once to complete setup (admin password, confirm web UI stays on 3001 / DNS on 53 to match `dynamic.yaml`'s `adguard-local` service). **On Ubuntu, this will fail with `listen udp 0.0.0.0:53: bind: address already in use`** even though `ss`/`lsof` show nothing but `systemd-resolved` on loopback (`127.0.0.53`/`127.0.0.54`) — its stub listener still blocks AdGuard's wildcard bind. Fix (disables just the stub listener, not `systemd-resolved` itself): see [AdGuard's FAQ](https://adguard-dns.io/kb/adguard-home/faq/#bindinuse) — `/etc/systemd/resolved.conf.d/adguardhome.conf` with `DNSStubListener=no` + `DNS=127.0.0.1`, re-point `/etc/resolv.conf` at `/run/systemd/resolve/resolv.conf`, `systemctl reload-or-restart systemd-resolved`.
+
+Then add DNS rewrites for `NOVA_DOMAIN` and `*.NOVA_DOMAIN` → nova's LAN IP (Filters → DNS rewrites). This lets LAN clients resolve the exact same hostnames used remotely straight to nova's LAN IP — they hit the same Traefik routers, same TLS certs, same Authelia login as everyone else. No separate local dashboard or LAN-only hostnames needed.
+
+**Why this exists:** the LAN's actual router is the Quantum Fiber **Q1000K** — confirmed via `ip route show default` + a traceroute showing a public IP at hop 2, meaning the Q1000K itself holds the public WAN IP and does all NAT/DHCP (an earlier "Lumen C4000" reference turned out to be a mix-up; no such device is in the active path — there's a separate **W1700K**, but that's just a WiFi 7 access point, not a router). The Q1000K has no confirmed NAT loopback/hairpin NAT support, and its **DNS Host Mapping** field (Advanced Setup → LAN Settings) caps hostnames at 20 characters — confirmed by directly testing it — too short for any real `*.NOVA_DOMAIN` name. So LAN clients can't reach `*.NOVA_DOMAIN` directly without this.
+
+**Browser gotcha:** Chromium-based browsers (confirmed on Vivaldi) can have "Secure DNS" (DNS-over-HTTPS) enabled, which resolves hostnames via the browser's own encrypted DNS straight to a cloud provider — bypassing AdGuard and the OS resolver entirely, so the rewrite never applies and you get the same hairpin-NAT-style timeout as before. Turn it off (or set it to follow the OS/current network resolver) in the browser's privacy settings if `*.NOVA_DOMAIN` doesn't resolve locally despite DNS being configured correctly.
+
+**Before pointing the router's DHCP DNS setting here:** test by manually setting one device's DNS server to nova's LAN IP first (confirm both external sites and `*.NOVA_DOMAIN` resolve correctly, and that DNS still works if the `adguard` container is briefly stopped — proving the fallback actually kicks in). Once confirmed, on the Q1000K admin UI (`192.168.0.1` or `http://modem`): **Advanced Setup → LAN Settings → DHCP Settings → DHCP DNS Type: Custom Servers**, Primary DNS = nova's LAN IP, Secondary DNS = `1.1.1.1` (or another public resolver). The secondary matters: if the `dns` stack or host goes down, clients fail over to it instead of losing all DNS resolution LAN-wide.
 
 ---
 
@@ -587,7 +612,10 @@ Routes for host-mode services that Docker provider can't discover, plus global m
 - `ha.NOVA_DOMAIN` → `host.docker.internal:8123` (Home Assistant)
 - `ma.NOVA_DOMAIN` → `host.docker.internal:8095` (Music Assistant)
 - `glances.NOVA_DOMAIN` → `host.docker.internal:61208` (Glances) — protected by `authelia@file`
+- `dns.NOVA_DOMAIN` → `host.docker.internal:3001` (AdGuard Home, `adguard-local` service) — protected by `authelia@file`; host-networked for the port-53/embedded-DNS reason in the `dns` stack section above
 - `authelia` middleware — forwardAuth to `http://authelia:9091/api/authz/forward-auth`
 - Per-service `sablier-<service>` middlewares — one per on-demand container for independent wake/sleep lifecycles: `sablier-stirling-pdf`, `sablier-vikunja`, `sablier-snapotter`, `sablier-immich-power-tools`, `sablier-homescreen-hero`
 - `actual-mcp-sse` middleware — rate limit for the public Actual Budget MCP (SSE) route (not behind Authelia; bearer-token auth). See `context/actual-mcp.md`.
 - `sablier-movienight-test` middleware — intentional shared group: frontend + backend wake together (the app is unusable without both)
+
+LAN access to `*.NOVA_DOMAIN` (the Quantum Fiber Q1000K router doesn't support NAT loopback) is handled entirely by the `dns` stack's AdGuard Home DNS rewrites, not by anything in this file — see the `dns` stack section above. LAN clients resolve straight to nova's LAN IP and hit the exact same routers, certs, and Authelia as everyone else; there's no separate local-only dashboard or `.nova`-hostname scaffolding. An earlier iteration of this routed LAN access through plain-HTTP `.nova` hostnames with their own dashboard and no Authelia (Authelia's cookie domain made that structurally impossible to protect) — that's been retired in favor of the DNS-rewrite approach, which covers the same need with one dashboard, one set of URLs, and Authelia intact locally too.

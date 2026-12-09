@@ -27,6 +27,16 @@
 #                               together on a browser hit (the app is unusable
 #                               without both). Kept in its own group so it doesn't
 #                               interact with the per-service tools middlewares.
+#
+# LAN access to *.NOVA_DOMAIN (the Quantum Fiber Q1000K router doesn't support
+# NAT loopback) is handled by the `dns` stack's AdGuard Home DNS rewrites
+# (*.NOVA_DOMAIN -> nova's LAN IP), not by anything in this file — LAN clients
+# just resolve straight to the host and hit the same routers/certs/Authelia as
+# everyone else. See context/stacks.md's `dns` stack section. An earlier
+# version of this routed LAN access through separate plain-HTTP `.nova`
+# hostnames/routers with their own dashboard and no Authelia (cookie-domain
+# mismatch); that's been retired now that the DNS-rewrite approach covers the
+# same need with one dashboard, one set of URLs, and Authelia intact locally.
 
 http:
   middlewares:
@@ -206,6 +216,17 @@ http:
       middlewares:
         - authelia
 
+    dns:
+      rule: Host(`dns.{{ env "NOVA_DOMAIN" }}`)
+      entrypoints:
+        - websecure
+      tls: {}
+      service: adguard-local
+      middlewares:
+        - authelia
+      # AdGuard Home: network_mode: host (see dns/compose.yaml for why), so no
+      # Docker-label Traefik discovery — routed manually like plex/ha/ma/glances.
+
   services:
     plex:
       loadBalancer:
@@ -227,3 +248,8 @@ http:
       loadBalancer:
         servers:
           - url: http://host.docker.internal:61208
+    adguard-local:
+      loadBalancer:
+        servers:
+          - url: http://host.docker.internal:3001
+        passHostHeader: true

@@ -1,0 +1,123 @@
+# DNS Stack - Local resolver making *.NOVA_DOMAIN resolve on the LAN (AdGuard Home)
+# Usage: ./nova.sh up dns   (or: docker compose -f dns/compose.yaml up -d)
+# Requires .env file for: NOVA_DOMAIN
+#
+# Why this exists: the LAN's router (Quantum Fiber Q1000K — confirmed via
+# `ip route`/traceroute to be the actual NAT boundary; an earlier "Lumen
+# C4000" reference was a mix-up, no such device is in the active path) has
+# no confirmed NAT loopback/hairpin NAT support, and its DNS Host Mapping
+# field caps at 20 characters (confirmed by directly testing it), too short
+# for any real *.NOVA_DOMAIN hostname. So LAN clients resolving the public
+# *.NOVA_DOMAIN hostnames to the WAN IP just time out trying to hairpin back
+# through the router. AdGuard Home's DNS rewrites fix this at the DNS layer
+# instead: LAN clients resolve *.NOVA_DOMAIN straight to nova's LAN IP, and
+# hit the exact same Traefik routers/certs/Authelia as everyone else — one
+# dashboard, one set of URLs, both locally and remotely. (An earlier version
+# of this used separate plain-HTTP *.nova hostnames with their own dashboard
+# and no Authelia, since Authelia's cookie domain made that structurally
+# impossible to protect; retired once the real-domain rewrite proved out.)
+#
+# network_mode: host (not traefik_default) — publishing host port 53 for a
+# container on a Docker bridge network collides with Docker's own embedded
+# DNS, which already binds port 53 on every bridge network's gateway IP.
+# Confirmed via a full dockerd restart (ruled out stale iptables/portallocator
+# state) plus clean `iptables`/`nft`/`ip6tables` nat tables and no listening
+# process on port 53 anywhere except systemd-resolved on loopback — the
+# conflict is Docker's bridge-network DNS, not anything host-level. Same
+# reason plex/ha/ma/glances (traefik/dynamic.yaml) run host-networked: no
+# Docker-label Traefik/homepage discovery for host-network containers *for
+# routing* (homepage labels still work fine), so adguard's web UI is routed
+# manually via the dns router in dynamic.yaml instead of traefik.* labels here.
+#
+# Bootstrap (after first `nova.sh up dns`):
+#   1. docker volume create adguard_work && docker volume create adguard_conf
+#      (must exist BEFORE first `up` — see External volumes below)
+#   2. First boot has no config yet, so AdGuard's setup wizard listens on
+#      port 3001 directly on the host (not yet behind Authelia) — reach it at
+#      http://<nova's LAN IP>:3001 once, from the LAN, to complete setup. Keep
+#      the web UI on port 3001 and DNS on port 53 when the wizard asks (matches
+#      the command below and traefik/dynamic.yaml's adguard-local service).
+#      Set an admin password you're comfortable existing outside Authelia for
+#      this bootstrap window.
+#      (Not 3000 — host networking means AdGuard's default port competes
+#      directly with every other host-published port, and homepage already
+#      publishes 3000 for direct-LAN access.)
+#      If setup fails with "listen udp 0.0.0.0:53: bind: address already in
+#      use" even though `ss`/`lsof` show nothing but systemd-resolved on
+#      loopback: that's Ubuntu's DNSStubListener, which still blocks the
+#      wildcard bind despite only showing up on 127.0.0.53/127.0.0.54. Fix
+#      (disables just the stub listener, not systemd-resolved itself):
+#      https://adguard-dns.io/kb/adguard-home/faq/#bindinuse
+#   3. In AdGuard's UI: Filters -> DNS rewrites -> Add:
+#        Domain: <NOVA_DOMAIN>              Answer: <nova's LAN IP>
+#        Domain: *.<NOVA_DOMAIN>            Answer: <nova's LAN IP>
+#   4. Test BEFORE touching the router: manually set one device's DNS server
+#      to nova's LAN IP, confirm both normal browsing and e.g.
+#      https://home.<NOVA_DOMAIN> still work (including Authelia login) over
+#      the real domain. Also confirm DNS still resolves (via the secondary
+#      fallback) if the adguard container is briefly stopped. Only then
+#      point the router's DHCP-assigned DNS at it — getting this wrong
+#      affects DNS resolution for every device on the LAN.
+#      Chromium-based browsers (confirmed on Vivaldi) can have "Secure DNS"
+#      (DNS-over-HTTPS) enabled, which bypasses AdGuard/the OS resolver
+#      entirely and talks straight to a cloud DNS provider — if *.NOVA_DOMAIN
+#      still times out despite DNS being configured correctly, check the
+#      browser's own DNS setting, not just the OS/router.
+#   5. Once confirmed, on the Q1000K admin UI (192.168.0.1 or http://modem):
+#      Advanced Setup -> LAN Settings -> DHCP Settings -> set "DHCP DNS Type"
+#      to "Custom Servers" -> Primary DNS = nova's LAN IP, Secondary DNS =
+#      1.1.1.1 (or another public resolver). The secondary is important: if
+#      the dns stack/host ever goes down, clients fail over to it instead of
+#      losing all DNS resolution LAN-wide.
+
+name: dns
+
+services:
+  adguard:
+    container_name: "adguard"
+    # The image's entrypoint is a direct binary exec (no wrapper script that
+    # appends args to a default CMD), so specifying `command:` here REPLACES
+    # the image's default args entirely -- it doesn't layer on top. An
+    # earlier version of this only added --web-addr, which silently dropped
+    # the --config/--work-dir flags the image normally supplies by default,
+    # so AdGuardHome fell back to its own internal default paths instead of
+    # the mounted volumes below. Config never persisted as a result: every
+    # restart looked like a fresh install (first-run wizard every time), and
+    # the DNS rewrites configured through that wizard vanished on the next
+    # restart. All four flags must be listed explicitly now.
+    command:
+      - "--work-dir"
+      - "/opt/adguardhome/work"
+      - "--config"
+      - "/opt/adguardhome/conf/AdGuardHome.yaml"
+      - "--web-addr"
+      - "0.0.0.0:3001"
+    image: "adguard/adguardhome:latest"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:3001/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 20s
+    labels:
+      homepage.group: "Infrastructure"
+      homepage.name: "AdGuard Home"
+      homepage.icon: "adguard-home.svg"
+      homepage.href: "https://dns.${NOVA_DOMAIN}"
+      homepage.description: "Local DNS resolver for *.nova + ad blocking"
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "discord.notify"
+    network_mode: "host"
+    restart: "unless-stopped"
+    volumes:
+      - "adguard_work:/opt/adguardhome/work"
+      - "adguard_conf:/opt/adguardhome/conf"
+
+volumes:
+  adguard_work:
+    external: true
+    name: "adguard_work"
+  adguard_conf:
+    external: true
+    name: "adguard_conf"
