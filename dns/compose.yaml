@@ -1,4 +1,4 @@
-# DNS Stack - Local resolver for *.nova (AdGuard Home)
+# DNS Stack - Local resolver making *.NOVA_DOMAIN resolve on the LAN (AdGuard Home)
 # Usage: ./nova.sh up dns   (or: docker compose -f dns/compose.yaml up -d)
 # Requires .env file for: NOVA_DOMAIN
 #
@@ -7,14 +7,15 @@
 # C4000" reference was a mix-up, no such device is in the active path) has
 # no confirmed NAT loopback/hairpin NAT support, and its DNS Host Mapping
 # field caps at 20 characters (confirmed by directly testing it), too short
-# for any real *.NOVA_DOMAIN hostname. So LAN clients can't reach
-# *.NOVA_DOMAIN locally (see traefik/dynamic.yaml and
-# context/stacks.md for the nova-local / <service>-nova routers that were
-# added as a workaround). Those routers are unreachable without something
-# that resolves *.nova to the host's LAN IP — nothing does, by default
-# (single-label `nova` already resolves via NetBIOS/mDNS-style LAN name
-# resolution, but that mechanism doesn't extend to multi-label names like
-# `sonarr.nova`). AdGuard Home's DNS rewrites fill that gap.
+# for any real *.NOVA_DOMAIN hostname. So LAN clients resolving the public
+# *.NOVA_DOMAIN hostnames to the WAN IP just time out trying to hairpin back
+# through the router. AdGuard Home's DNS rewrites fix this at the DNS layer
+# instead: LAN clients resolve *.NOVA_DOMAIN straight to nova's LAN IP, and
+# hit the exact same Traefik routers/certs/Authelia as everyone else — one
+# dashboard, one set of URLs, both locally and remotely. (An earlier version
+# of this used separate plain-HTTP *.nova hostnames with their own dashboard
+# and no Authelia, since Authelia's cookie domain made that structurally
+# impossible to protect; retired once the real-domain rewrite proved out.)
 #
 # network_mode: host (not traefik_default) — publishing host port 53 for a
 # container on a Docker bridge network collides with Docker's own embedded
@@ -26,8 +27,7 @@
 # reason plex/ha/ma/glances (traefik/dynamic.yaml) run host-networked: no
 # Docker-label Traefik/homepage discovery for host-network containers *for
 # routing* (homepage labels still work fine), so adguard's web UI is routed
-# manually via the dns-nova / dns (NOVA_DOMAIN) routers in dynamic.yaml
-# instead of traefik.* labels here.
+# manually via the dns router in dynamic.yaml instead of traefik.* labels here.
 #
 # Bootstrap (after first `nova.sh up dns`):
 #   1. docker volume create adguard_work && docker volume create adguard_conf
@@ -36,28 +36,39 @@
 #      port 3001 directly on the host (not yet behind Authelia) — reach it at
 #      http://<nova's LAN IP>:3001 once, from the LAN, to complete setup. Keep
 #      the web UI on port 3001 and DNS on port 53 when the wizard asks (matches
-#      the --web-addr flag below and traefik/dynamic.yaml's adguard-local
-#      service). Set an admin password you're comfortable existing outside
-#      Authelia for this bootstrap window.
+#      the command below and traefik/dynamic.yaml's adguard-local service).
+#      Set an admin password you're comfortable existing outside Authelia for
+#      this bootstrap window.
 #      (Not 3000 — host networking means AdGuard's default port competes
 #      directly with every other host-published port, and homepage already
-#      publishes 3000 for direct-LAN access. Confirmed via the panic in
-#      `docker logs adguard`: "listen tcp 0.0.0.0:3000: bind: address already
-#      in use" the moment it switched to network_mode: host.)
+#      publishes 3000 for direct-LAN access.)
+#      If setup fails with "listen udp 0.0.0.0:53: bind: address already in
+#      use" even though `ss`/`lsof` show nothing but systemd-resolved on
+#      loopback: that's Ubuntu's DNSStubListener, which still blocks the
+#      wildcard bind despite only showing up on 127.0.0.53/127.0.0.54. Fix
+#      (disables just the stub listener, not systemd-resolved itself):
+#      https://adguard-dns.io/kb/adguard-home/faq/#bindinuse
 #   3. In AdGuard's UI: Filters -> DNS rewrites -> Add:
-#        Domain: nova              Answer: <nova's LAN IP>
-#        Domain: *.nova            Answer: <nova's LAN IP>
+#        Domain: <NOVA_DOMAIN>              Answer: <nova's LAN IP>
+#        Domain: *.<NOVA_DOMAIN>            Answer: <nova's LAN IP>
 #   4. Test BEFORE touching the router: manually set one device's DNS server
-#      to nova's LAN IP, confirm both normal browsing and http://sonarr.nova
-#      still work. Only then point the router's DHCP-assigned DNS at it —
-#      getting this wrong affects DNS resolution for every device on the LAN,
-#      not just the .nova routes.
+#      to nova's LAN IP, confirm both normal browsing and e.g.
+#      https://home.<NOVA_DOMAIN> still work (including Authelia login) over
+#      the real domain. Also confirm DNS still resolves (via the secondary
+#      fallback) if the adguard container is briefly stopped. Only then
+#      point the router's DHCP-assigned DNS at it — getting this wrong
+#      affects DNS resolution for every device on the LAN.
+#      Chromium-based browsers (confirmed on Vivaldi) can have "Secure DNS"
+#      (DNS-over-HTTPS) enabled, which bypasses AdGuard/the OS resolver
+#      entirely and talks straight to a cloud DNS provider — if *.NOVA_DOMAIN
+#      still times out despite DNS being configured correctly, check the
+#      browser's own DNS setting, not just the OS/router.
 #   5. Once confirmed, on the Q1000K admin UI (192.168.0.1 or http://modem):
 #      Advanced Setup -> LAN Settings -> DHCP Settings -> set "DHCP DNS Type"
 #      to "Custom Servers" -> Primary DNS = nova's LAN IP, Secondary DNS =
 #      1.1.1.1 (or another public resolver). The secondary is important: if
 #      the dns stack/host ever goes down, clients fail over to it instead of
-#      losing all DNS resolution LAN-wide, not just the .nova routes.
+#      losing all DNS resolution LAN-wide.
 
 name: dns
 

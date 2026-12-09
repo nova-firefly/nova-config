@@ -97,35 +97,6 @@ services:
       - "/data2:/data2:ro"
       - "/data3:/data3:ro"
 
-  # Second, local-only dashboard for the http://nova route (see nova-local
-  # router in traefik/dynamic.yaml). Can't just reuse `homepage` with a local
-  # href override — Docker labels are a single value per container, so one
-  # label set can't serve two different hrefs depending on how the dashboard
-  # was reached. Hand-authored services.yaml with .nova links instead of
-  # Docker-label discovery, so the public dashboard's .NOVA_DOMAIN links
-  # (which must keep working when away from home) stay untouched.
-  homepage-local:
-    container_name: "homepage-local"
-    environment:
-      - "TZ=${TZ}"
-      - "HOMEPAGE_ALLOWED_HOSTS=${NOVA_HOSTNAME}"
-    healthcheck:
-      test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 20s
-    image: "ghcr.io/gethomepage/homepage:latest"
-    labels:
-      wud.watch: "true"
-      wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
-    networks:
-      - "traefik_default"
-    restart: "unless-stopped"
-    volumes:
-      - "../homepage-local:/app/config"
-
   arcane:
     container_name: "arcane"
     image: "ghcr.io/getarcaneapp/arcane:latest"
@@ -214,10 +185,8 @@ services:
       - "--providers.file.filename=/etc/traefik/dynamic.yaml"
       - "--providers.file.watch=true"
       - "--entrypoints.web.address=:80"
-      # HTTP->HTTPS redirect is NOT done at the entrypoint level (that would
-      # redirect unconditionally, before any router gets a chance to match) —
-      # it's the web-catchall router + https-redirect@file middleware in
-      # dynamic.yaml, so the nova-local router can serve plain HTTP on :80.
+      - "--entrypoints.web.http.redirections.entrypoint.to=websecure"
+      - "--entrypoints.web.http.redirections.entrypoint.scheme=https"
       - "--entrypoints.websecure.address=:443"
       - "--certificatesresolvers.letsencrypt.acme.dnschallenge=true"
       - "--certificatesresolvers.letsencrypt.acme.dnschallenge.provider=duckdns"
