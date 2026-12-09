@@ -10,7 +10,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | dns | dns/compose.yaml | adguard |
 | authelia | authelia/compose.yaml | authelia, redis |
 | media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, metube, decluttarr, recyclarr, homescreen-hero |
-| immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools |
+| immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools, immich-pet-tagger |
 | home | home/compose.yaml | homeassistant, zwave-js-ui, music-assistant, matter-server |
 | movienight | movienight/compose.yaml | movienight-frontend, movienight-backend, movienight-db |
 | dev | dev/compose.yaml | claude-dev |
@@ -223,10 +223,11 @@ restarted — the grant is set at creation time: `./nova.sh recreate media plex`
 | immich-postgres | tensorchord/pgvecto-rs | PostgreSQL with vector extension |
 | immich-redis | redis | Cache |
 | immich-power-tools | ghcr.io/immich-power-tools/immich-power-tools | Library organizer UI — face merge, album suggestions, analytics; at `immich-power-tools.NOVA_DOMAIN`. **On-demand via Sablier** (group `tools`, 60m idle). Now gated by Authelia (previously exposed) — Sablier needs an auth layer in front so probes don't wake it. |
+| immich-pet-tagger | ghcr.io/tedornitier/immich-pet-tagger:cuda-legacy | Tags pets as people in Immich (YOLO + CLIP, hourly poll of new photos); UI at `immich-pet-tagger.NOVA_DOMAIN`, gated by Authelia. **Always-on** (no Sablier — the poller must run). NVIDIA GPU (GTX 970) via the `cuda-legacy` tag (Maxwell support); CPU limited to 2 cores so backfills don't starve Plex. Models (~360 MB) download to its data volume on first scan. |
 
-**External volumes:** `immich_power_tools_data`
+**External volumes:** `immich_power_tools_data`, `immich_pet_tagger_data`
 
-**Required env:** `IMMICH_DB_PASSWORD`, `UPLOAD_LOCATION`, `DB_DATA_LOCATION`, `DB_USERNAME`, `DB_DATABASE_NAME`, `IMMICH_POWER_TOOLS_API_KEY`
+**Required env:** `IMMICH_DB_PASSWORD`, `UPLOAD_LOCATION`, `DB_DATA_LOCATION`, `DB_USERNAME`, `DB_DATABASE_NAME`, `IMMICH_POWER_TOOLS_API_KEY`, `IMMICH_PET_TAGGER_API_KEY`
 
 ---
 
