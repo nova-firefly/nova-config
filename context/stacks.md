@@ -201,10 +201,14 @@ driver, nvidia-container-cli grants GPU access via a dynamic cgroup device rule 
 systemd's own bookkeeping; any unrelated udev event can make systemd-udevd reapply its device
 cgroup eBPF program host-wide and silently wipe that rule for already-running containers.
 `nvidia-persistenced` being enabled does **not** fix this — confirmed it was already running
-continuously and the failure still occurred. Fix: `sudo ./host-scripts/fix-nvidia-cgroup-revocation.sh`
-sets `no-cgroups = true` in `/etc/nvidia-container-runtime/config.toml` (static device bind
-instead of a dynamic cgroup rule). GPU-using containers must then be **recreated**, not
-restarted — the grant is set at creation time: `./nova.sh recreate media plex`.
+continuously and the failure still occurred. The Dec 1 2026 attempt
+(`host-scripts/fix-nvidia-cgroup-revocation.sh`, `no-cgroups = true`) also did **not** hold:
+the failure came back on Dec 10, hitting both plex and `immich_pet_tagger`. Current fix: both
+services list `/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` under `devices:` as well as
+the `deploy` GPU reservation. Docker then records them in the container's systemd scope,
+so they survive the udev reapply (NVIDIA's documented workaround). Immediate recovery is still a
+**recreate**, not a restart: `./nova.sh recreate media plex`. Triage: grep `/mnt/plex-logs` for
+`cuInit` (a plain `ERROR` grep can miss it).
 
 **External volumes:** `bazarr_config`, `gluetun_data`, `homescreen_hero_data`, `overseerr_config` (aliased as `seerr_config`), `prowlarr_config`, `qbittorrent_config`, `radarr_config`, `sonarr_config`, `tautulli_config`
 
