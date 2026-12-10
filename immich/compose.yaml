@@ -234,6 +234,12 @@ services:
       - "/tmp:size=64M,noexec,nosuid,nodev"
     security_opt:
       - "no-new-privileges:true"
+    # Explicit GPU device nodes so a host udev event / daemon-reload can't silently revoke
+    # CUDA access from the running container (same failure as plex; see media/compose.yaml).
+    devices:
+      - "/dev/nvidiactl:/dev/nvidiactl"
+      - "/dev/nvidia0:/dev/nvidia0"
+      - "/dev/nvidia-uvm:/dev/nvidia-uvm"
     deploy:
       resources:
         reservations:

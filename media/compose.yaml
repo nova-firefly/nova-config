@@ -169,6 +169,16 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+    # Explicit device nodes on top of the nvidia reservation. On cgroup v2 + the systemd
+    # cgroup driver, the toolkit's own GPU grant lives outside systemd's bookkeeping, and a
+    # udev event / daemon-reload silently wipes it from running containers. NVENC then
+    # fails with CUDA_ERROR_NO_DEVICE until plex is recreated (Dec 1 and Dec 10 2026).
+    # Devices listed here go into the container's systemd scope (DeviceAllow) and survive.
+    # This is NVIDIA's documented workaround; the host-side no-cgroups change didn't hold.
+    devices:
+      - "/dev/nvidiactl:/dev/nvidiactl"
+      - "/dev/nvidia0:/dev/nvidia0"
+      - "/dev/nvidia-uvm:/dev/nvidia-uvm"
     hostname: "${NOVA_HOSTNAME}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:32400/identity >/dev/null || exit 1"]
