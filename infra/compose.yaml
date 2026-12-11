@@ -343,6 +343,9 @@ services:
       - "KEY=${BESZEL_AGENT_KEY:-}"
       - "TOKEN=${BESZEL_AGENT_TOKEN:-}"
       - "DOCKER_HOST=tcp://127.0.0.1:2375"
+      # Image checks call /images/*, which the shared socket-proxy blocks (IMAGES=0) —
+      # every container produced a 403. WUD already tracks image updates.
+      - "DOCKER_IMAGE_CHECK=false"
       # No TCP listener on the host: SSH mode is disabled on the hub anyway.
       - "LISTEN=/var/lib/beszel-agent/beszel.sock"
     image: "henrygd/beszel-agent:latest"
