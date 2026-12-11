@@ -300,6 +300,14 @@ services:
       traefik.http.routers.beszel.entrypoints: "websecure"
       traefik.http.routers.beszel.tls: "true"
       traefik.http.routers.beszel.middlewares: "authelia@file"
+      traefik.http.routers.beszel.service: "beszel"
+      # /api bypasses Authelia: Beszel's (PocketBase) SDK sends `Authorization: <token>`
+      # with no scheme, which Authelia's forward-auth rejects with a 401 + Basic
+      # challenge (browser login popup). The API is still gated by Beszel's own auth.
+      traefik.http.routers.beszel-api.rule: "Host(`beszel.${NOVA_DOMAIN}`) && PathPrefix(`/api`)"
+      traefik.http.routers.beszel-api.entrypoints: "websecure"
+      traefik.http.routers.beszel-api.tls: "true"
+      traefik.http.routers.beszel-api.service: "beszel"
       traefik.http.services.beszel.loadbalancer.server.port: "8090"
       homepage.group: "Infrastructure"
       homepage.name: "Beszel"
