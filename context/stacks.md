@@ -426,15 +426,21 @@ Recommended host hardening once `shell` is up (see `.env.example` Shell section 
 
 | Service | Image | Port(s) | URL | Notes |
 |---------|-------|---------|-----|-------|
-| minecraft | itzg/minecraft-server:java25 | 25565 | — | Vanilla Minecraft; data in `minecraft_data` volume |
+| minecraft | itzg/minecraft-server:java25 | 25565/tcp (Java), 19132/udp (Bedrock) | — | Paper 26.3 + Geyser/Floodgate (Bedrock crossplay) + ViaVersion; whitelist enforced; data in `minecraft_paper_data` volume |
 
-**External volumes:** `minecraft_data`
+**External volumes:** `minecraft_paper_data`. The old vanilla world (opened on 26.4, so it can't be loaded on 26.3) stays in `minecraft_data`, which is no longer mounted.
 
-**Updates:** WUD watches the image digest and sends Discord notifications; redeploy with `./nova.sh update gaming`.
+**Env:** `MINECRAFT_WHITELIST`, `MINECRAFT_OPS` (comma-separated Java usernames). Bedrock players get a `.` prefix and are whitelisted from the console: `docker attach minecraft` → `fwhitelist add <gamertag>` (detach with Ctrl-P Ctrl-Q).
+
+**Version pin:** `VERSION=26.3` because Paper 26.4 is experimental and Geyser/Floodgate don't start on it yet. Bump only after both support the new version, since a world can't be downgraded once it's been opened on a newer version.
+
+**Remote play:** players outside the LAN need router forwards for TCP 25565 and UDP 19132.
+
+**Updates:** WUD watches the image digest and sends Discord notifications; redeploy with `./nova.sh update gaming`. Geyser/Floodgate download their latest builds on each container start.
 
 **First-run setup:**
 ```bash
-docker volume create minecraft_data
+docker volume create minecraft_paper_data
 ./nova.sh up gaming
 ```
 
