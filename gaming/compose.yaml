@@ -104,7 +104,14 @@ services:
       - "EULA=TRUE"
       - "TYPE=PAPER"
       - "VERSION=26.3"
-      - "MEMORY=3G"
+      # Idle mode: heap starts at 1G and can grow to 3G under load; the periodic G1 GC
+      # (every 5 min) hands unused heap back to the host when nobody is on.
+      - "INIT_MEMORY=1G"
+      - "MAX_MEMORY=3G"
+      - "JVM_XX_OPTS=-XX:G1PeriodicGCInterval=300000"
+      # Stop ticking the world 60s after the last player leaves (CPU ~0 when empty).
+      # The first player to connect resumes it instantly, Java and Bedrock alike.
+      - "PAUSE_WHEN_EMPTY_SECONDS=60"
       - "UID=${PUID}"
       - "GID=${PGID}"
       - "TZ=${TZ}"
