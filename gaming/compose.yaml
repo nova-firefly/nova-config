@@ -16,10 +16,60 @@
 # Whitelist: Java players come from MINECRAFT_WHITELIST in .env. Bedrock players
 # join through Floodgate (names get a "." prefix) and are whitelisted from the console:
 #   docker attach minecraft  ->  fwhitelist add <gamertag>   (detach: Ctrl-P Ctrl-Q)
+#
+# Consoles (Switch/Switch 2/Xbox/PS): MCXboxBroadcast signs a spare Microsoft account
+# into Xbox Live and shows this server in that account's Friends tab. First start
+# prints a microsoft.com/link device code in `docker logs minecraft` — sign in with the
+# SPARE account (never a real one). Players then add that account as a friend once.
+# Needs UDP 19132 forwarded on the router (it advertises the public IP).
 
 name: gaming
 
 services:
+
+  # One-shot: fetches the MCXboxBroadcast Geyser extension, which advertises the
+  # server as a joinable world on a spare Xbox account's friends list so consoles
+  # (Switch, Xbox, PlayStation) can join without DNS tricks. Geyser extensions live in
+  # plugins/Geyser-Spigot/extensions/, which itzg's PLUGINS/MODRINTH_PROJECTS can't
+  # target, hence this step. Exception to the restart convention: it must exit.
+  # `nova.sh heal` re-runs it (up --no-recreate starts stopped containers); the
+  # download is swapped in with an atomic mv, so a running server is unaffected and
+  # picks up the new jar on its next restart.
+  minecraft-extensions:
+    cap_drop:
+      - "ALL"
+    cap_add:
+      - "CHOWN"
+      - "DAC_OVERRIDE"
+    container_name: "minecraft-extensions"
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+    command:
+      - |
+        set -eu
+        dir=/data/plugins/Geyser-Spigot/extensions
+        mkdir -p "$$dir"
+        tmp="$$dir/.MCXboxBroadcastExtension.jar.tmp"
+        # A failed download must not block the server (minecraft depends on this
+        # step succeeding): keep the existing jar, or run without console support.
+        if curl -fsSL --retry 3 -o "$$tmp" \
+          https://github.com/MCXboxBroadcast/Broadcaster/releases/latest/download/MCXboxBroadcastExtension.jar; then
+          mv -f "$$tmp" "$$dir/MCXboxBroadcastExtension.jar"
+        else
+          rm -f "$$tmp"
+          echo "minecraft-extensions: download failed, keeping existing jar (if any)"
+        fi
+        chown -R "${PUID}:${PGID}" /data/plugins
+    image: "curlimages/curl:latest"
+    labels:
+      wud.watch: "false"
+    restart: "no"
+    security_opt:
+      - "no-new-privileges:true"
+    user: "0:0"
+    volumes:
+      - "minecraft_paper_data:/data"
 
   minecraft:
     cap_drop:
@@ -47,6 +97,9 @@ services:
       - "SYS_TTY_CONFIG"
       - "WAKE_ALARM"
     container_name: "minecraft"
+    depends_on:
+      minecraft-extensions:
+        condition: service_completed_successfully
     environment:
       - "EULA=TRUE"
       - "TYPE=PAPER"
