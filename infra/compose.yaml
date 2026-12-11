@@ -285,6 +285,68 @@ services:
     volumes:
       - "/:/rootfs:ro"
 
+  beszel:
+    # Monitoring hub: keeps host + per-container CPU/memory/network history (Glances is
+    # live-only). Agents connect in over WebSocket; SSH mode is off.
+    container_name: "beszel"
+    environment:
+      - "TZ=${TZ}"
+      - "APP_URL=https://beszel.${NOVA_DOMAIN}"
+      - "DISABLE_SSH=true"
+    image: "henrygd/beszel:latest"
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.beszel.rule: "Host(`beszel.${NOVA_DOMAIN}`)"
+      traefik.http.routers.beszel.entrypoints: "websecure"
+      traefik.http.routers.beszel.tls: "true"
+      traefik.http.routers.beszel.middlewares: "authelia@file"
+      traefik.http.services.beszel.loadbalancer.server.port: "8090"
+      homepage.group: "Infrastructure"
+      homepage.name: "Beszel"
+      homepage.icon: "beszel.png"
+      homepage.href: "https://beszel.${NOVA_DOMAIN}"
+      homepage.description: "Resource history (host + containers)"
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "discord.notify"
+    networks:
+      - "traefik_default"
+    ports:
+      # Loopback only, for the host-networked agent's WebSocket (bypasses Authelia).
+      # 8090 on the host is taken by qBittorrent.
+      - "127.0.0.1:8091:8090/tcp"
+    restart: "unless-stopped"
+    volumes:
+      - "beszel_data:/beszel_data"
+
+  beszel-agent:
+    # Host-networked so it sees real host network stats. Reads Docker through the
+    # shared read-only socket-proxy (CONTAINERS=1 is all it needs), not docker.sock.
+    # KEY and TOKEN come from the hub: Settings -> Tokens (universal token) and the
+    # "Add System" dialog (public key). Until both are set in .env this container
+    # restart-loops; that's expected on first deploy.
+    container_name: "beszel-agent"
+    depends_on:
+      - "socket-proxy"
+      - "beszel"
+    environment:
+      - "TZ=${TZ}"
+      - "HUB_URL=http://127.0.0.1:8091"
+      - "KEY=${BESZEL_AGENT_KEY:-}"
+      - "TOKEN=${BESZEL_AGENT_TOKEN:-}"
+      - "DOCKER_HOST=tcp://127.0.0.1:2375"
+      # No TCP listener on the host: SSH mode is disabled on the hub anyway.
+      - "LISTEN=/var/lib/beszel-agent/beszel.sock"
+    image: "henrygd/beszel-agent:latest"
+    labels:
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "discord.notify"
+    network_mode: "host"
+    restart: "unless-stopped"
+    volumes:
+      - "beszel_agent_data:/var/lib/beszel-agent"
+
   volume-sharer:
     container_name: "volume-sharer"
     depends_on:
@@ -692,6 +754,12 @@ services:
 volumes:
 
   traefik_acme:
+    external: true
+
+  beszel_data:
+    external: true
+
+  beszel_agent_data:
     external: true
 
   samba_config:
