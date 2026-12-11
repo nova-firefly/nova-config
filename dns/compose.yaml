@@ -75,7 +75,7 @@
 # Traefik's wildcard cert into adguard_certs; AdGuardHome.yaml's tls: block
 # points at it (port_https MUST be 0 — host networking means AdGuard's default
 # 443 would steal Traefik's port). Android Private DNS on "Automatic" then
-# upgrades to DoT at home. Setup + renewal timer: context/stacks.md, dns stack.
+# upgrades to DoT at home. Setup: context/stacks.md, dns stack.
 
 name: dns
 
@@ -124,8 +124,8 @@ services:
       - "adguard_conf:/opt/adguardhome/conf"
       # Traefik's wildcard cert, copied out of acme.json by certs-dumper below.
       # Used for DNS-over-TLS on port 853 (see "Encrypted DNS" in
-      # context/stacks.md). AdGuard does NOT reload these on change — the
-      # host's adguard-cert-reload timer restarts it after a renewal.
+      # context/stacks.md). AdGuard (>= v0.107.72) watches these files and
+      # reloads them itself when certs-dumper rewrites them on renewal.
       - "adguard_certs:/opt/adguardhome/certs:ro"
 
   # Copies Traefik's Let's Encrypt wildcard cert (*.NOVA_DOMAIN, DuckDNS DNS-01)
