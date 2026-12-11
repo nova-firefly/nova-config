@@ -426,7 +426,7 @@ Recommended host hardening once `shell` is up (see `.env.example` Shell section 
 
 | Service | Image | Port(s) | URL | Notes |
 |---------|-------|---------|-----|-------|
-| minecraft | itzg/minecraft-server:java25 | 25565/tcp (Java), 19132/udp (Bedrock) | — | Paper 26.3 + Geyser/Floodgate (Bedrock crossplay) + ViaVersion; whitelist enforced; data in `minecraft_paper_data` volume |
+| minecraft | itzg/minecraft-server:java25 | 25565/tcp (Java), 19132/udp (Bedrock) | — | Paper 26.3 + Geyser/Floodgate (Bedrock crossplay) + ViaVersion, CoreProtect (rollback), PlaytimeLimiter (daily limits), EasyChatFilter (PG13 chat); whitelist enforced; data in `minecraft_paper_data` volume |
 
 **External volumes:** `minecraft_paper_data`. The old vanilla world (opened on 26.4, so it can't be loaded on 26.3) stays in `minecraft_data`, which is no longer mounted.
 

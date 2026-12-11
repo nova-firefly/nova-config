@@ -61,8 +61,13 @@ services:
       - "OPS=${MINECRAFT_OPS:-}"
       # Geyser + Floodgate: Bedrock (phones/tablets/consoles) crossplay without a Java account
       - "PLUGINS=https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot,https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest/downloads/spigot"
-      # ViaVersion: lets Java clients newer than the server version connect
-      - "MODRINTH_PROJECTS=viaversion"
+      # Modrinth plugins (resolved for Paper 26.3):
+      #   viaversion             - lets Java clients newer than the server version connect
+      #   coreprotect            - block/container logging + rollback (/co inspect, /co rollback)
+      #   playtimelimiter-mrzapp - daily playtime limits (/playtime set <player> 1h30m)
+      #   easychatfilter         - PG13 chat filter; pinned to its 26.1.2/26.2 build (dbtstqIx)
+      #                            because it has no build tagged 26.3 yet
+      - "MODRINTH_PROJECTS=viaversion,coreprotect,playtimelimiter-mrzapp,easychatfilter:dbtstqIx"
     image: "itzg/minecraft-server:java25"
     labels:
       wud.watch: "true"
