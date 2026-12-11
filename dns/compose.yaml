@@ -30,7 +30,8 @@
 # manually via the dns router in dynamic.yaml instead of traefik.* labels here.
 #
 # Bootstrap (after first `nova.sh up dns`):
-#   1. docker volume create adguard_work && docker volume create adguard_conf
+#   1. docker volume create adguard_work && docker volume create adguard_conf \
+#        && docker volume create adguard_certs
 #      (must exist BEFORE first `up` — see External volumes below)
 #   2. First boot has no config yet, so AdGuard's setup wizard listens on
 #      port 3001 directly on the host (not yet behind Authelia) — reach it at
@@ -69,6 +70,12 @@
 #      1.1.1.1 (or another public resolver). The secondary is important: if
 #      the dns stack/host ever goes down, clients fail over to it instead of
 #      losing all DNS resolution LAN-wide.
+#
+# Encrypted DNS (DNS-over-TLS, port 853, LAN only): certs-dumper copies
+# Traefik's wildcard cert into adguard_certs; AdGuardHome.yaml's tls: block
+# points at it (port_https MUST be 0 — host networking means AdGuard's default
+# 443 would steal Traefik's port). Android Private DNS on "Automatic" then
+# upgrades to DoT at home. Setup: context/stacks.md, dns stack.
 
 name: dns
 
@@ -110,9 +117,53 @@ services:
       wud.trigger.include: "discord.notify"
     network_mode: "host"
     restart: "unless-stopped"
+    depends_on:
+      - "certs-dumper"
     volumes:
       - "adguard_work:/opt/adguardhome/work"
       - "adguard_conf:/opt/adguardhome/conf"
+      # Traefik's wildcard cert, copied out of acme.json by certs-dumper below.
+      # Used for DNS-over-TLS on port 853 (see "Encrypted DNS" in
+      # context/stacks.md). AdGuard (>= v0.107.72) watches these files and
+      # reloads them itself when certs-dumper rewrites them on renewal.
+      - "adguard_certs:/opt/adguardhome/certs:ro"
+
+  # Copies Traefik's Let's Encrypt wildcard cert (*.NOVA_DOMAIN, DuckDNS DNS-01)
+  # out of acme.json into plain PEM files AdGuard can read, so there's exactly
+  # one cert to maintain. --watch re-dumps whenever Traefik rewrites acme.json
+  # on renewal. Output: /certs/<NOVA_DOMAIN>/{certificate.crt,privatekey.key}.
+  # acme.json is mounted read-only; this container never needs the network.
+  certs-dumper:
+    container_name: "certs-dumper"
+    image: "ldez/traefik-certs-dumper:latest"
+    command:
+      - "file"
+      - "--version"
+      - "v2"
+      - "--source"
+      - "/traefik/acme.json"
+      - "--dest"
+      - "/certs"
+      - "--domain-subdir"
+      - "--watch"
+    cap_drop:
+      - "ALL"
+    deploy:
+      resources:
+        limits:
+          memory: "64M"
+    labels:
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "discord.notify"
+    network_mode: "none"
+    read_only: true
+    restart: "unless-stopped"
+    security_opt:
+      - "no-new-privileges:true"
+    volumes:
+      - "traefik_acme:/traefik:ro"
+      - "adguard_certs:/certs"
 
 volumes:
   adguard_work:
@@ -121,3 +172,10 @@ volumes:
   adguard_conf:
     external: true
     name: "adguard_conf"
+  adguard_certs:
+    external: true
+    name: "adguard_certs"
+  # Owned by the infra stack (Traefik); mounted read-only by certs-dumper.
+  traefik_acme:
+    external: true
+    name: "traefik_acme"
