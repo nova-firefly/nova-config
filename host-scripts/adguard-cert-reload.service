@@ -1,0 +1,11 @@
+[Unit]
+Description=Restart AdGuard Home if its DNS-over-TLS cert was renewed
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/adguard-cert-reload.sh
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=adguard-cert-reload

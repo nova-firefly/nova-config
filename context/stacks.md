@@ -7,7 +7,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | Stack | File | Services |
 |-------|------|----------|
 | infra | infra/compose.yaml | traefik, homepage, arcane, dockge, duckdns, glances, volume-sharer, wud, scrutiny, socket-proxy, socket-proxy-sablier, sablier, runners-socket-proxy, nova-config-sync, runner-nova-config, runner-movienight, runner-todoassist |
-| dns | dns/compose.yaml | adguard |
+| dns | dns/compose.yaml | adguard, certs-dumper |
 | authelia | authelia/compose.yaml | authelia, redis |
 | media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, metube, decluttarr, recyclarr, homescreen-hero |
 | immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools, immich-pet-tagger |
@@ -66,7 +66,8 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 
 | Service | Image | Port(s) | Route | Notes |
 |---|---|---|---|---|
-| adguard | adguard/adguardhome:latest | 53 (tcp+udp), 3001 (web UI) — `network_mode: host` | dns.NOVA_DOMAIN | Local DNS resolver; exists specifically to make `*.NOVA_DOMAIN` resolve to nova's LAN IP for devices on the LAN (DNS rewrite, not a Traefik route) |
+| adguard | adguard/adguardhome:latest | 53 (tcp+udp), 3001 (web UI), 853 (DoT, LAN only) — `network_mode: host` | dns.NOVA_DOMAIN | Local DNS resolver; exists specifically to make `*.NOVA_DOMAIN` resolve to nova's LAN IP for devices on the LAN (DNS rewrite, not a Traefik route) |
+| certs-dumper | ldez/traefik-certs-dumper:latest | — (`network_mode: none`) | — | Copies Traefik's wildcard cert out of `acme.json` (read-only) into `adguard_certs` for AdGuard's DNS-over-TLS; see "Encrypted DNS" below |
 
 Split into its own stack (not folded into `infra`) because its blast radius is different — taking it down affects LAN-wide DNS resolution for every device, not just the reverse-proxy/dashboard stack. Router DHCP hands out nova's LAN IP as primary DNS with a public resolver (e.g. `1.1.1.1`) as secondary, so an outage here degrades gracefully instead of breaking LAN-wide DNS — see the fallback/failover note below.
 
@@ -83,6 +84,20 @@ Then add DNS rewrites for `NOVA_DOMAIN` and `*.NOVA_DOMAIN` → nova's LAN IP (F
 **Browser gotcha:** Chromium-based browsers (confirmed on Vivaldi) can have "Secure DNS" (DNS-over-HTTPS) enabled, which resolves hostnames via the browser's own encrypted DNS straight to a cloud provider — bypassing AdGuard and the OS resolver entirely, so the rewrite never applies and you get the same hairpin-NAT-style timeout as before. Turn it off (or set it to follow the OS/current network resolver) in the browser's privacy settings if `*.NOVA_DOMAIN` doesn't resolve locally despite DNS being configured correctly.
 
 **Before pointing the router's DHCP DNS setting here:** test by manually setting one device's DNS server to nova's LAN IP first (confirm both external sites and `*.NOVA_DOMAIN` resolve correctly, and that DNS still works if the `adguard` container is briefly stopped — proving the fallback actually kicks in). Once confirmed, on the Q1000K admin UI (`192.168.0.1` or `http://modem`): **Advanced Setup → LAN Settings → DHCP Settings → DHCP DNS Type: Custom Servers**, Primary DNS = nova's LAN IP, Secondary DNS = `1.1.1.1` (or another public resolver). The secondary matters: if the `dns` stack or host goes down, clients fail over to it instead of losing all DNS resolution LAN-wide.
+
+**Encrypted DNS (DNS-over-TLS on port 853, LAN only).** Android's Private DNS on **Automatic** (the default) tries DoT on port 853 against whatever DNS server DHCP hands out — AdGuard at home — and silently falls back to plain DNS / the carrier's resolver elsewhere. So with DoT enabled on AdGuard, the phone's lookups at home are encrypted *and* go through AdGuard (so `*.NOVA_DOMAIN` rewrites, e.g. ntfy, keep working), and nothing changes away from home. **Do not** set Private DNS to a hostname like `dns.NOVA_DOMAIN`: that pins the phone to that one server everywhere, which would require forwarding 853 to the internet (public DNS server) and means no DNS at all whenever nova/AdGuard is down or 853 is blocked. **Don't port-forward 853** on the router.
+
+- **Cert:** the `certs-dumper` sidecar (`ldez/traefik-certs-dumper`, `--watch`) reads Traefik's `acme.json` read-only from the `traefik_acme` volume and writes PEM files to the `adguard_certs` volume as `<NOVA_DOMAIN>/certificate.crt` + `privatekey.key` (the cert covers `NOVA_DOMAIN` + `*.NOVA_DOMAIN`). One cert to maintain — Traefik's DNS-01 renewals flow through automatically. AdGuard mounts the volume read-only at `/opt/adguardhome/certs`.
+- **AdGuard config** lives in `AdGuardHome.yaml` (in the `adguard_conf` volume, not this repo). `tls:` block: `enabled: true`, `server_name: dns.<NOVA_DOMAIN>`, **`port_https: 0`** (host networking — the default 443 would take Traefik's port and break every site), `port_dns_over_tls: 853`, `certificate_path: /opt/adguardhome/certs/<NOVA_DOMAIN>/certificate.crt`, `private_key_path: /opt/adguardhome/certs/<NOVA_DOMAIN>/privatekey.key`. `port_dns_over_quic: 853` (UDP) can stay. `force_https` stays `false` (web UI is behind Traefik).
+- **Renewal:** AdGuard only reads the cert at startup. `host-scripts/adguard-cert-reload.{sh,service,timer}` runs daily at 04:17 and restarts `adguard` only if the dumped cert is newer than the container's start time (~2s DNS blip, only after a renewal). Install once: `sudo ./host-scripts/install-adguard-cert-reload.sh`.
+- **Client IPs preserved:** DoT clients connect straight to AdGuard on 853 (not through Traefik), so per-client query logs still show each device's real LAN IP.
+- **Setup (host, once):**
+  1. `docker volume create adguard_certs && ./nova.sh up dns` — starts `certs-dumper`; confirm `sudo ls /var/lib/docker/volumes/adguard_certs/_data/*/` shows `certificate.crt privatekey.key`.
+  2. `docker stop adguard`, edit `/var/lib/docker/volumes/adguard_conf/_data/AdGuardHome.yaml`'s `tls:` block as above (set `port_https: 0` **before/with** `enabled: true`), then `./nova.sh up dns`.
+  3. `sudo ./host-scripts/install-adguard-cert-reload.sh`.
+  4. Verify from the LAN: `openssl s_client -connect <nova LAN IP>:853 -servername dns.<NOVA_DOMAIN> </dev/null 2>/dev/null | grep -E 'subject|Verify return'` and `curl -sI https://home.<NOVA_DOMAIN>` (Traefik still owns 443). On the phone, leave Private DNS on Automatic; AdGuard's query log should show its queries with protocol **DoT**.
+- **Remaining weak point:** the router's secondary DNS (`1.1.1.1`, above). Android sometimes queries the secondary even at home, gets the WAN IP for `*.NOVA_DOMAIN`, and hairpins into a timeout. DoT on AdGuard makes this less likely (the phone prefers the server it has an encrypted session with) but doesn't eliminate it; the only sure fix is making AdGuard the router's *only* DNS server, at the cost of LAN-wide DNS going down whenever nova does.
+
 
 ---
 
