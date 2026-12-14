@@ -42,7 +42,7 @@ services:
       homepage.statusStyle: "dot"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     ports:
@@ -84,7 +84,7 @@ services:
       homepage.statusStyle: "dot"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
 
   # Kept ALWAYS-ON (no Sablier). The actual-mcp connector below reaches this
   # server directly over traefik_default at http://actual:5006, which bypasses
@@ -114,7 +114,7 @@ services:
       homepage.description: "Budgeting"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     restart: "unless-stopped"
@@ -221,7 +221,7 @@ services:
       homepage.description: "Push Notifications"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     restart: "unless-stopped"
@@ -274,7 +274,7 @@ services:
       homepage.statusStyle: "dot"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     restart: "unless-stopped"
@@ -373,7 +373,7 @@ services:
       homepage.description: "Service Uptime Monitoring"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     ports:

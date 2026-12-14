@@ -92,7 +92,7 @@ services:
       homepage.description: "Self-hosted AI agent (Nous Research)"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     depends_on:
       - "signal-cli"
     networks:
