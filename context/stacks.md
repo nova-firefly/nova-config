@@ -6,7 +6,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 
 | Stack | File | Services |
 |-------|------|----------|
-| infra | infra/compose.yaml | traefik, homepage, arcane, dockge, duckdns, glances, volume-sharer, wud, scrutiny, socket-proxy, socket-proxy-sablier, sablier, runners-socket-proxy, nova-config-sync, runner-nova-config, runner-movienight, runner-todoassist |
+| infra | infra/compose.yaml | traefik, homepage, arcane, dockge, duckdns, glances, beszel, beszel-agent, volume-sharer, wud, socket-proxy, socket-proxy-sablier, sablier, runners-socket-proxy, nova-config-sync, runner-nova-config, runner-movienight, runner-todoassist |
 | dns | dns/compose.yaml | adguard, certs-dumper |
 | authelia | authelia/compose.yaml | authelia, redis |
 | media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, metube, decluttarr, recyclarr, homescreen-hero |
@@ -36,9 +36,10 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | dockge | louislam/dockge:1 | 5001 | dockge.NOVA_DOMAIN | Compose stack manager (per-stack); mobile-friendly; reads/writes `<stack>/compose.yaml` on disk via **identity-mapped** `${NOVA_CONFIG_PATH}:${NOVA_CONFIG_PATH}` mount (host path = in-container path) so `../foo` bind-mounts in stack files resolve identically inside Dockge and on the host |
 | duckdns | lscr.io/linuxserver/duckdns | — | — | Dynamic DNS updater |
 | glances | nicolargo/glances:latest-full | 61208 (host) | glances.NOVA_DOMAIN | System monitor; host network mode → routed via traefik/dynamic.yaml |
+| beszel | henrygd/beszel:latest | 127.0.0.1:8091 → 8090 | beszel.NOVA_DOMAIN | Monitoring hub with CPU/memory/network **history** for host + every container (Glances is live-only). Behind Authelia; `DISABLE_SSH=true`. Volume `beszel_data` |
+| beszel-agent | henrygd/beszel-agent:alpine | — (host network, unix-socket listener) | — | **Also does S.M.A.R.T. (replaced Scrutiny)**: the 4 SATA drives are passed in by `/dev/disk/by-id/wwn-…` with `SYS_RAWIO`; failures alert via ntfy `nova-hardware` (see patterns.md → Alert Channels). Connects to the hub over WebSocket at `127.0.0.1:8091` (bypasses Authelia). Reads Docker via `socket-proxy` (`DOCKER_HOST=tcp://127.0.0.1:2375`). Needs `BESZEL_AGENT_KEY` + `BESZEL_AGENT_TOKEN` from the hub UI; restart-loops until set. Volume `beszel_agent_data` |
 | volume-sharer | gdiepen/volume-sharer | 139, 445 (host) | — | Samba share of Docker volumes |
 | wud | getwud/wud | 3003→3000 | wud.NOVA_DOMAIN | Watch Update Docker; notify-only (Discord). Manual deploys via Dockge / Arcane / `nova.sh update` |
-| scrutiny | ghcr.io/analogj/scrutiny:master-omnibus | 8082→8080 | scrutiny.NOVA_DOMAIN | S.M.A.R.T. hard drive health monitoring; needs SYS_RAWIO + device passthrough |
 | socket-proxy-sablier | tecnativa/docker-socket-proxy | — | — | Scoped write-allowlist socket proxy for Sablier only. `CONTAINERS=1,POST=1,INFO=1,VERSION=1,EVENTS=1`; no IMAGES/NETWORKS/VOLUMES/EXEC/BUILD/SYSTEM/SECRETS. Reachable only on `sablier_internal` (internal-only bridge, no egress). |
 | sablier | sablierapp/sablier:1.15.0 | 10000 (internal only) | — | On-demand container controller: stops idle containers, wakes them on the next HTTP request via a Traefik plugin. Target services opt in with `sablier.enable=true` + `sablier.group=<service>` labels plus a matching per-service `sablier-<service>@file` middleware (one per on-demand service for independent lifecycles). See `context/patterns.md` for the pattern. Plugin version pinned in traefik's static args (`v1.3.0`) and daemon image tag must stay compatible. |
 | runners-socket-proxy | tecnativa/docker-socket-proxy | — | — | Write-allowlist socket proxy for self-hosted runners (POST=1, EXEC=0, BUILD=0, SECRETS=0, SYSTEM=0); reachable only on `runners_net` |
@@ -46,9 +47,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | runner-nova-config | myoung34/github-runner (pinned digest) | — | — | Ephemeral self-hosted runner for `nova-firefly/nova-config`; labels `nova,nova-config`; jobs launch via `runners-socket-proxy` |
 | runner-movienight | myoung34/github-runner (pinned digest) | — | — | Ephemeral runner for `nova-firefly/movienight`; serves both prod and test via labels `nova,movienight,movienight-test` (one runner per repo, not per environment) |
 
-**External volumes:** `traefik_acme`, `samba_config`, `arcane_data`, `scrutiny_data`, `dockge_data`
-
-**Config files (bind-mounted):** `../scrutiny/scrutiny.yaml` (root-level `scrutiny/` dir; path is `..` from the infra stack dir)
+**External volumes:** `traefik_acme`, `samba_config`, `arcane_data`, `dockge_data`, `beszel_data`, `beszel_agent_data`
 
 **External networks:** `traefik_default` (shared)
 
@@ -97,6 +96,7 @@ Then add DNS rewrites for `NOVA_DOMAIN` and `*.NOVA_DOMAIN` → nova's LAN IP (F
   3. Verify from the LAN: `openssl s_client -connect <nova LAN IP>:853 -servername dns.<NOVA_DOMAIN> </dev/null 2>/dev/null | grep -E 'subject|Verify return'` and `curl -sI https://home.<NOVA_DOMAIN>` (Traefik still owns 443). On the phone, leave Private DNS on Automatic; AdGuard's query log should show its queries with protocol **DoT**.
 - **Remaining weak point:** the router's secondary DNS (`1.1.1.1`). Since it also speaks DoT, Android keeps it as a valid server and can still use it at home — e.g. after AdGuard was briefly unreachable, the phone keeps reusing its open connection to `1.1.1.1` until it idles out. DoT on AdGuard fixes the normal case (AdGuard listed first); the only sure fix is making AdGuard the router's *only* DNS server, at the cost of LAN-wide DNS going down whenever nova does.
 
+**Blocklist:** just **OISD Big** (`https://big.oisd.nl`, also in AdGuard's built-in Filters → DNS blocklists picker). Chosen specifically because it prioritizes zero false positives over maximum coverage — maintainers actively remove entries that break real sites/apps — unlike HaGeZi's more aggressive Pro++/Ultimate tiers, which trade that safety for more tracker coverage. Deliberately not stacking OISD with StevenBlack's hosts list or similar; they overlap heavily and add maintenance overhead without real coverage gain. If something ever does break (a streaming app, a TV's casting feature), AdGuard's Query Log shows exactly which domain got blocked — allowlist it there rather than pre-guessing breakage with a more conservative list upfront.
 
 ---
 
@@ -181,13 +181,15 @@ docker volume create authelia_data && docker volume create authelia_redis
 
 Four physical disks, four separate filesystems:
 
-| Host mount | Device | Medium | Size | Holds |
+| Host mount | Disk (stable ID) | Medium | Size | Holds |
 |---|---|---|---|---|
-| `/` | `ubuntu--vg-ubuntu--lv` on sda3 | SSD 480G | 200 GiB | all Docker named volumes (arr SQLite, Immich, Postgres) |
-| `/srv/downloads` | `ubuntu--vg-downloads--lv` on sda3 | SSD 480G | ~245 GiB | qBittorrent `/downloads`; MeTube (`metube/` subdir) |
-| `/data1` | sdc | HDD | 1.8T | `/plex_tv_1`, `/plex_movies_1`, plex config |
-| `/data2` | sdb | HDD | 931G | `/plex_tv_2`, `/plex_movies_2` |
-| `/data3` | sdd | HDD | 9.1T | `/plex_tv_3`, `/plex_movies_3` |
+| `/` | `ubuntu--vg-ubuntu--lv` on the SSD (SanDisk Ultra II 480GB, `wwn-0x5001b44f2a9cf9fc`) | SSD 480G | 200 GiB | all Docker named volumes (arr SQLite, Immich, Postgres) |
+| `/srv/downloads` | `ubuntu--vg-downloads--lv` on the same SSD | SSD 480G | ~245 GiB | qBittorrent `/downloads`; MeTube (`metube/` subdir) |
+| `/data1` | WD2003FZEX, `wwn-0x50014ee6064fe1a7`, UUID `791f264b-…` | HDD | 1.8T | `/plex_tv_1`, `/plex_movies_1`, plex config |
+| `/data2` | WD10EZEX, `wwn-0x50014ee2101ae7a2`, UUID `95b71e16-…` | HDD | 931G | `/plex_tv_2`, `/plex_movies_2` |
+| `/data3` | WD101EFBX, `wwn-0x5000cca0b0dfa69c`, UUID `1d2d4241-…` | HDD | 9.1T | `/plex_tv_3`, `/plex_movies_3` |
+
+**Never identify disks by `sdX`.** Kernel names reshuffled after the Oct 2026 motherboard swap (as of Dec 2026: SSD=sdb, data1=sda, data2=sdd, data3=sdc) and can change again. Mount by UUID; pass drives to containers by `/dev/disk/by-id/wwn-…`.
 
 **Media paths:** `/data1`, `/data2`, `/data3` — mounted directly (not volumes) for media libraries
 
@@ -440,15 +442,26 @@ Recommended host hardening once `shell` is up (see `.env.example` Shell section 
 
 | Service | Image | Port(s) | URL | Notes |
 |---------|-------|---------|-----|-------|
-| minecraft | itzg/minecraft-server:java25 | 25565 | — | Vanilla Minecraft; data in `minecraft_data` volume |
+| minecraft | itzg/minecraft-server:java25 | 25565/tcp (Java), 19132/udp (Bedrock) | — | Paper 26.3 + Geyser/Floodgate (Bedrock crossplay) + ViaVersion, CoreProtect (rollback), PlaytimeLimiter (daily limits), EasyChatFilter (PG13 chat); whitelist enforced; data in `minecraft_paper_data` volume |
+| minecraft-extensions | curlimages/curl:latest | — | — | One-shot (`restart: "no"`, exits 0): downloads the MCXboxBroadcast Geyser extension into `plugins/Geyser-Spigot/extensions/` before `minecraft` starts. A failed download doesn't block the server. Re-run by `nova.sh heal`; the jar is swapped atomically. |
 
-**External volumes:** `minecraft_data`
+**External volumes:** `minecraft_paper_data`. The old vanilla world (opened on 26.4, so it can't be loaded on 26.3) stays in `minecraft_data`, which is no longer mounted.
 
-**Updates:** WUD watches the image digest and sends Discord notifications; redeploy with `./nova.sh update gaming`.
+**Env:** `MINECRAFT_WHITELIST`, `MINECRAFT_OPS` (comma-separated Java usernames). Bedrock players get a `.` prefix and are whitelisted from the console: `docker attach minecraft` → `fwhitelist add <gamertag>` (detach with Ctrl-P Ctrl-Q).
+
+**Idle mode:** `PAUSE_WHEN_EMPTY_SECONDS=60` stops world ticking when empty (resumes instantly on join, all editions); heap is `INIT_MEMORY=1G`/`MAX_MEMORY=3G` with `-XX:G1PeriodicGCInterval=300000` so idle heap is returned to the host. Full stop + wake-on-connect (lazymc/mc-router) was rejected: Java-only, and it would take the console Friends-tab entry offline.
+
+**Version pin:** `VERSION=26.3` because Paper 26.4 is experimental and Geyser/Floodgate don't start on it yet. Bump only after both support the new version, since a world can't be downgraded once it's been opened on a newer version.
+
+**Consoles (Switch / Switch 2 / Xbox / PS):** MCXboxBroadcast signs a **spare** Microsoft account into Xbox Live and lists the server in its Friends tab. On first start, `docker logs minecraft` shows a microsoft.com/link device code; sign in with the spare account. The auth cache lives in `plugins/Geyser-Spigot/extensions/mcxboxbroadcast/`. Players add the spare account as a friend once, then join from the Friends tab. Console players also need Nintendo Switch Online (Switch) and "Join multiplayer games" + "Cross-network play" allowed on their Microsoft account.
+
+**Remote play:** players outside the LAN need router forwards for TCP 25565 and UDP 19132. MCXboxBroadcast advertises the public IP, so console players on the LAN also rely on the UDP 19132 forward (NAT loopback).
+
+**Updates:** WUD watches the image digest and sends Discord notifications; redeploy with `./nova.sh update gaming`. Geyser/Floodgate download their latest builds on each container start.
 
 **First-run setup:**
 ```bash
-docker volume create minecraft_data
+docker volume create minecraft_paper_data
 ./nova.sh up gaming
 ```
 
