@@ -381,6 +381,8 @@ services:
       # Read-only shared proxy: AutoKuma only lists containers.
       DOCKER_HOST: "tcp://socket-proxy:2375"
       AUTOKUMA__DOCKER__HOSTS: "tcp://socket-proxy:2375"
+      # Skip the <hash>_<name> temp containers compose makes during a recreate.
+      AUTOKUMA__DOCKER__EXCLUDE_CONTAINER_PATTERNS: "^[a-f0-9]{12}_"
       AUTOKUMA__ON_DELETE: "delete"
       # Long enough to ride out a `nova recreate` without dropping monitor history.
       AUTOKUMA__DELETE_GRACE_PERIOD: "600"
@@ -389,16 +391,16 @@ services:
       AUTOKUMA__DEFAULT_SETTINGS: |-
         http.max_retries: 2
         http.retry_interval: 30
-        http.notification_name_list: ["ntfy"]
+        http.notification_name_list: ["nova-uptime"]
         keyword.max_retries: 2
         keyword.retry_interval: 30
-        keyword.notification_name_list: ["ntfy"]
+        keyword.notification_name_list: ["nova-uptime"]
         dns.max_retries: 2
         dns.retry_interval: 30
-        dns.notification_name_list: ["ntfy"]
+        dns.notification_name_list: ["nova-uptime"]
         gamedig.max_retries: 2
         gamedig.retry_interval: 30
-        gamedig.notification_name_list: ["ntfy"]
+        gamedig.notification_name_list: ["nova-uptime"]
       # The `health` snippet. Each container also declares its own group; identical
       # definitions from several containers collapse into one, so a new stack needs
       # no extra setup.
@@ -429,11 +431,13 @@ services:
         {% endif %}
     labels:
       # The ntfy notification every AutoKuma monitor uses (see DEFAULT_SETTINGS).
+      # Its id must not match any monitor id: ids share one namespace, and the ntfy
+      # container's own monitor is already "ntfy" (from its container name).
       # Lives here, not on ntfy, so it exists whenever AutoKuma does. Internal URL:
       # Kuma and ntfy share traefik_default, so alerts don't depend on Traefik.
-      kuma.ntfy.notification.name: "ntfy (nova)"
-      kuma.ntfy.notification.active: "true"
-      kuma.ntfy.notification.config: '{"type": "ntfy", "ntfyserverurl": "http://ntfy", "ntfytopic": "nova-uptime", "ntfyPriority": 4, "ntfyAuthenticationMethod": "none"}'
+      kuma.nova-uptime.notification.name: "ntfy (nova)"
+      kuma.nova-uptime.notification.active: "true"
+      kuma.nova-uptime.notification.config: '{"type": "ntfy", "ntfyserverurl": "http://ntfy", "ntfytopic": "nova-uptime", "ntfyPriority": 4, "ntfyAuthenticationMethod": "none"}'
       homepage.group: "Infrastructure"
       homepage.name: "AutoKuma"
       homepage.icon: "uptime-kuma.svg"

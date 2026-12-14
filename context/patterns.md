@@ -471,7 +471,7 @@ labels:
 Args (JSON, double quotes): display name, URL, optional keyword. A `keyword` monitor is made
 when a keyword is given, `http` otherwise. `http://` URLs go into the group
 `Stack: <compose project>`, `https://` URLs into `Edge (HTTPS via Traefik)` with TLS-expiry alerts.
-The monitor id is the slugified container name. Retries (2 × 30s) and the ntfy notification come
+The monitor id is the slugified container name. **Ids share one namespace across monitors, groups and notifications**, so a raw-label id must not equal any container name. The notification is `nova-uptime`, not `ntfy`, for that reason. Retries (2 × 30s) and the ntfy notification come
 from `AUTOKUMA__DEFAULT_SETTINGS` in `tools/compose.yaml`.
 
 ### Anything else → raw labels
