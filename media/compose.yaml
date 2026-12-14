@@ -569,7 +569,9 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
-    image: "ghcr.io/recyclarr/recyclarr:latest"
+    # Upstream stopped publishing :latest (only semver + edge), so :latest 404s.
+    # Pinned to the v8 major (running 8.3.2); check release notes before moving to 9.
+    image: "ghcr.io/recyclarr/recyclarr:8"
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"

@@ -39,7 +39,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | beszel | henrygd/beszel:latest | 127.0.0.1:8091 → 8090 | beszel.NOVA_DOMAIN | Monitoring hub with CPU/memory/network **history** for host + every container (Glances is live-only). Behind Authelia; `DISABLE_SSH=true`. Volume `beszel_data` |
 | beszel-agent | henrygd/beszel-agent:alpine | — (host network, unix-socket listener) | — | **Also does S.M.A.R.T. (replaced Scrutiny)**: the 4 SATA drives are passed in by `/dev/disk/by-id/wwn-…` with `SYS_RAWIO`; failures alert via ntfy `nova-hardware` (see patterns.md → Alert Channels). Connects to the hub over WebSocket at `127.0.0.1:8091` (bypasses Authelia). Reads Docker via `socket-proxy` (`DOCKER_HOST=tcp://127.0.0.1:2375`). Needs `BESZEL_AGENT_KEY` + `BESZEL_AGENT_TOKEN` from the hub UI; restart-loops until set. Volume `beszel_agent_data` |
 | volume-sharer | gdiepen/volume-sharer | 139, 445 (host) | — | Samba share of Docker volumes |
-| wud | getwud/wud | 3003→3000 | wud.NOVA_DOMAIN | Watch Update Docker; notify-only (Discord). Manual deploys via Dockge / Arcane / `nova.sh update` |
+| wud | getwud/wud:8.4.0 (pinned; 9.x needs its own auth) | 3003→3000 | wud.NOVA_DOMAIN | Watch Update Docker; notify-only (Discord). Manual deploys via Dockge / Arcane / `nova.sh update` |
 | socket-proxy-sablier | tecnativa/docker-socket-proxy | — | — | Scoped write-allowlist socket proxy for Sablier only. `CONTAINERS=1,POST=1,INFO=1,VERSION=1,EVENTS=1`; no IMAGES/NETWORKS/VOLUMES/EXEC/BUILD/SYSTEM/SECRETS. Reachable only on `sablier_internal` (internal-only bridge, no egress). |
 | sablier | sablierapp/sablier:1.15.0 | 10000 (internal only) | — | On-demand container controller: stops idle containers, wakes them on the next HTTP request via a Traefik plugin. Target services opt in with `sablier.enable=true` + `sablier.group=<service>` labels plus a matching per-service `sablier-<service>@file` middleware (one per on-demand service for independent lifecycles). See `context/patterns.md` for the pattern. Plugin version pinned in traefik's static args (`v1.3.0`) and daemon image tag must stay compatible. |
 | runners-socket-proxy | tecnativa/docker-socket-proxy | — | — | Write-allowlist socket proxy for self-hosted runners (POST=1, EXEC=0, BUILD=0, SECRETS=0, SYSTEM=0); reachable only on `runners_net` |
@@ -47,7 +47,7 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | runner-nova-config | myoung34/github-runner (pinned digest) | — | — | Ephemeral self-hosted runner for `nova-firefly/nova-config`; labels `nova,nova-config`; jobs launch via `runners-socket-proxy` |
 | runner-movienight | myoung34/github-runner (pinned digest) | — | — | Ephemeral runner for `nova-firefly/movienight`; serves both prod and test via labels `nova,movienight,movienight-test` (one runner per repo, not per environment) |
 
-**External volumes:** `traefik_acme`, `samba_config`, `arcane_data`, `dockge_data`, `beszel_data`, `beszel_agent_data`
+**External volumes:** `traefik_acme`, `samba_config`, `arcane_data`, `dockge_data`, `beszel_data`, `beszel_agent_data`, `wud_store`
 
 **External networks:** `traefik_default` (shared)
 
@@ -160,7 +160,7 @@ docker volume create authelia_data && docker volume create authelia_redis
 | qbittorrent | lscr.io/linuxserver/qbittorrent | (via gluetun) 8090 | qbittorrent.NOVA_DOMAIN | Torrent client; `network_mode: service:gluetun`; WebUI on 8090 (WEBUI_PORT=8090) |
 | metube | ghcr.io/alexta69/metube | 8081 (no host port) | metube.NOVA_DOMAIN | yt-dlp web UI behind Authelia, for films free on YouTube. Saves to `/srv/downloads/metube`, which Radarr sees as `/metube` for Manual Import. YouTube "Free with ads" titles are DRM-locked and won't download |
 | decluttarr | ghcr.io/manimatter/decluttarr | — | — | Auto-cleans stalled / failed / slow downloads from *arr queues; config in `../decluttarr/config.yaml` (root-level dir); no UI |
-| recyclarr | ghcr.io/recyclarr/recyclarr | — | — | Syncs TRaSH Guides quality profiles + custom formats to Sonarr & Radarr; config in `../recyclarr/recyclarr.yml`; cron via `CRON_SCHEDULE` (default 04:00 daily); no UI |
+| recyclarr | ghcr.io/recyclarr/recyclarr:8 (no `:latest` upstream) | — | — | Syncs TRaSH Guides quality profiles + custom formats to Sonarr & Radarr; config in `../recyclarr/recyclarr.yml`; cron via `CRON_SCHEDULE` (default 04:00 daily); no UI |
 
 **Key:** qbittorrent runs inside gluetun's network namespace (`network_mode: service:gluetun`). Traefik labels are on gluetun, not the sidecar.
 
@@ -269,7 +269,7 @@ so they survive the udev reapply (NVIDIA's documented workaround). Immediate rec
 
 **Routing:** Traefik routes `/graphql` to backend, everything else to frontend — both on `movienight.NOVA_DOMAIN`
 
-**Image:** Both images are built by CI in [`nova-firefly/movienight`](https://github.com/nova-firefly/movienight) on push to `master` and published to GHCR. Deploy runs on `runner-movienight` (self-hosted, see `context/patterns.md § CI Deploy via Self-Hosted Runner`) and does `docker compose pull && up -d` against `movienight/compose.yaml`, gated on all three services reporting `running`. `deploy-test.yml` uses the same runner via the shared `movienight-test` label to deploy PR branches to `movienight-test`. WUD watches the digest of `:latest` and notifies on Discord (redundant with the runner deploy but kept as a drift alarm); redeploy manually with `./nova.sh update movienight`.
+**Image:** Both images are built by CI in [`nova-firefly/movienight`](https://github.com/nova-firefly/movienight) on push to `master` and published to GHCR. Deploy runs on `runner-movienight` (self-hosted, see `context/patterns.md § CI Deploy via Self-Hosted Runner`) and does `docker compose pull && up -d` against `movienight/compose.yaml`, gated on all three services reporting `running`. `deploy-test.yml` uses the same runner via the shared `movienight-test` label to deploy PR branches to `movienight-test`. WUD does not watch these images (private GHCR packages return 401 to WUD, and the runner deploy makes it redundant); redeploy manually with `./nova.sh update movienight`.
 
 **Required env:** `MOVIENIGHT_DB_PASSWORD`
 
