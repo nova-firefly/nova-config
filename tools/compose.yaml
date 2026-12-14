@@ -243,6 +243,11 @@ services:
       timeout: 5s
       retries: 3
       start_period: 60s
+    # Bundled Redis + Postgres need time to flush on stop. The default 10s
+    # SIGKILL truncated Redis's AOF on Sep 4 2026, which left Redis crash-looping
+    # (~45% CPU, app never started) until repaired with redis-check-aof --fix.
+    # Sablier stops this container after every idle hour, so it's stopped often.
+    stop_grace_period: 30s
     image: "ghcr.io/snapotter-hq/snapotter:latest"
     labels:
       traefik.enable: "true"
