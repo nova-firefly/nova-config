@@ -44,11 +44,11 @@ services:
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "discord.notify"
+    # No host port: the UI is reachable only through Traefik + Authelia.
+    # Backrest auth is disabled, so a published port would bypass SSO.
     networks:
       - "backrest_default"
       - "traefik_default"
-    ports:
-      - "9898:9898/tcp"
     restart: "unless-stopped"
     volumes:
       - "/data1:/hd1:ro"
@@ -62,6 +62,8 @@ services:
       - "backrest_backrest_cache:/cache"
       - "backrest_backrest_config:/config"
       - "backrest_backrest_data:/data"
+      # Only writable mount: restores land here (every source above is :ro).
+      - "${BACKREST_RESTORE_PATH:-/data1/backrest-restore}:/restore"
 
 volumes:
 
