@@ -263,7 +263,9 @@ services:
       - "socket-proxy"
     environment:
       - "TZ=${TZ}"
-      - "GLANCES_OPT=-w"
+      # 5s refresh, no containers plugin: polling stats for all ~64 containers through the
+      # socket proxy every 2s cost ~15-20% of a core. Beszel keeps per-container history.
+      - "GLANCES_OPT=-w -t 5 --disable-plugin containers"
       - "DOCKER_HOST=tcp://127.0.0.1:2375"
     healthcheck:
       # Glances 5 moved the REST API from /api/4 to /api/5 (the v4 path now 404s).
