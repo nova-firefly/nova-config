@@ -191,7 +191,7 @@ services:
       homepage.statusStyle: "dot"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - immich_default
       - traefik_default
@@ -297,7 +297,7 @@ services:
       homepage.description: "Tags pets as people in Immich"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - immich_default
       - traefik_default
