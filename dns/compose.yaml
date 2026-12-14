@@ -130,8 +130,9 @@ services:
 
   # Copies Traefik's Let's Encrypt wildcard cert (*.NOVA_DOMAIN, DuckDNS DNS-01)
   # out of acme.json into plain PEM files AdGuard can read, so there's exactly
-  # one cert to maintain. --watch re-dumps whenever Traefik rewrites acme.json
-  # on renewal. Output: /certs/<NOVA_DOMAIN>/{certificate.crt,privatekey.key}.
+  # one cert to maintain. Dumps once at start, then --watch re-dumps when
+  # acme.json content changes (renewal). Also writes the ACME account key to
+  # /certs/private/ (unavoidable; it stays on this read-only volume). Output: /certs/<NOVA_DOMAIN>/{certificate.crt,privatekey.key}.
   # acme.json is mounted read-only; this container never needs the network.
   certs-dumper:
     container_name: "certs-dumper"
@@ -139,12 +140,16 @@ services:
     command:
       - "file"
       - "--version"
-      - "v2"
+      - "v3"
       - "--source"
       - "/traefik/acme.json"
       - "--dest"
       - "/certs"
       - "--domain-subdir"
+      # Default --clean=true empties /certs before every dump. If AdGuard
+      # (re)loads during that gap it finds no cert, turns encryption off and
+      # saves enabled: false to its config. Overwrite in place instead.
+      - "--clean=false"
       - "--watch"
     cap_drop:
       - "ALL"
