@@ -298,6 +298,7 @@ services:
       - "DISABLE_SSH=true"
     image: "henrygd/beszel:latest"
     labels:
+      kuma.__health: '"Beszel", "http://beszel:8090/api/health", "healthy"'
       traefik.enable: "true"
       traefik.http.routers.beszel.rule: "Host(`beszel.${NOVA_DOMAIN}`)"
       traefik.http.routers.beszel.entrypoints: "websecure"

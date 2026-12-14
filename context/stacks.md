@@ -404,14 +404,15 @@ detached on the host, since it kills the calling session.
 | actual | actualbudget/actual-server | 5006 | actual.NOVA_DOMAIN | Personal budgeting. **Always-on** (Sablier removed) — the `actual-mcp` connector reaches it directly at `http://actual:5006`, which bypasses Sablier, so it must stay up. Behind Authelia on the browser route. |
 | actual-mcp | sstefanov/actual-mcp:v1.12.0 | 3000 (no host port) | actual-mcp.NOVA_DOMAIN | Actual Budget MCP (SSE) — remote Claude connector. **Public, no Authelia** (Claude calls from Anthropic's cloud); bearer-token auth (`--enable-bearer`) + `actual-mcp-sse@file` rate limit. Reaches `actual` over `traefik_default`; downloads a local budget copy to `/data`. Runbook + security posture: `context/actual-mcp.md`. |
 | stirling-pdf | stirlingtools/stirling-pdf | 8080 | stirling-pdf.NOVA_DOMAIN | PDF manipulation tool. **On-demand via Sablier** (group `tools`, 60m idle); JVM cold start — `start_period` bumped to 60s so wake doesn't briefly flip to unhealthy. |
-| uptime-kuma | louislam/uptime-kuma | 3002→3001 | status.NOVA_DOMAIN | Service uptime monitoring and alerting |
+| uptime-kuma | louislam/uptime-kuma | 3002→3001 | status.NOVA_DOMAIN | End-to-end uptime checks; alerts to ntfy `nova-uptime`. Monitors are built by `autokuma` from labels, not by hand. |
+| autokuma | ghcr.io/bigboot/autokuma:uptime-kuma-v1-latest | — | — | Syncs `kuma.*` container labels into Uptime Kuma monitors (read-only `socket-proxy`). Needs `UPTIME_KUMA_USERNAME`/`UPTIME_KUMA_PASSWORD`. See patterns.md "Uptime Kuma Monitors". |
 | ntfy | binwiederhier/ntfy | 80 | ntfy.NOVA_DOMAIN | Push notification server; no Authelia — must be reachable by webhooks. Also used by nova.sh to notify on up/down/update/recreate/restart (topic: `$NTFY_TOPIC`) |
 | snapotter | ghcr.io/snapotter-hq/snapotter | 1349 | snapotter.NOVA_DOMAIN | Self-hosted image manipulation (50+ tools, local AI). Behind Authelia; internal auth also on with default `admin`/`admin` (change on first login). `/tmp/workspace` is a compose-managed volume — auto-cleaned by the app. **On-demand via Sablier** (group `tools`, 60m idle; see patterns.md). Cold-start ~60s. |
 | shell | local build (`../shell/`) | 7681 | shell.NOVA_DOMAIN | Browser SSH terminal to host. ttyd (alpine) + openssh-client; reaches host sshd via `host.docker.internal:22` (docker bridge gateway). No SSH creds in the image — user types host secret in browser. |
 
 **External volumes:** `stirling_config`, `uptime_kuma_data`, `ntfy_data`, `snapotter_data`
 
-**Compose-managed volumes:** `actual_data` (named `tools_actual_data` by Docker Compose), `actual_mcp_data` (disposable local budget copy for `actual-mcp`; re-downloads on start), `snapotter_workspace` (ephemeral processing dir; safe to wipe)
+**Compose-managed volumes:** `autokuma_data` (AutoKuma's label-id → monitor-id map; disposable, AutoKuma re-syncs), `actual_data` (named `tools_actual_data` by Docker Compose), `actual_mcp_data` (disposable local budget copy for `actual-mcp`; re-downloads on start), `snapotter_workspace` (ephemeral processing dir; safe to wipe)
 
 **Shell auth model (defense in depth):**
 1. Traefik TLS at the edge.

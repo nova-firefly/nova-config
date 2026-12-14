@@ -1,4 +1,4 @@
-# Tools Stack - Stirling PDF, Actual, ntfy, Uptime Kuma, SnapOtter
+# Tools Stack - Stirling PDF, Actual, ntfy, Uptime Kuma, AutoKuma, SnapOtter
 # Usage: ./nova.sh up tools   (or: docker compose -f tools/compose.yaml up -d)
 # Requires .env file for: NOVA_DOMAIN, TZ
 
@@ -8,6 +8,9 @@ networks:
   traefik_default:
     external: true
     name: "traefik_default"
+  socket_proxy:
+    external: true
+    name: "socket_proxy"
 
 services:
 
@@ -66,6 +69,7 @@ services:
       start_period: 20s
     image: "actualbudget/actual-server:latest"
     labels:
+      kuma.__health: '"Actual Budget", "http://actual:5006/info", "sync-server"'
       traefik.enable: "true"
       traefik.http.routers.actual.rule: "Host(`actual.${NOVA_DOMAIN}`)"
       traefik.http.routers.actual.entrypoints: "websecure"
@@ -173,6 +177,7 @@ services:
       start_period: 10s
     image: "binwiederhier/ntfy:latest"
     labels:
+      kuma.__health: '"ntfy", "https://ntfy.${NOVA_DOMAIN}/v1/health"'
       traefik.enable: "true"
       traefik.http.routers.ntfy.rule: "Host(`ntfy.${NOVA_DOMAIN}`)"
       traefik.http.routers.ntfy.entrypoints: "websecure"
@@ -339,6 +344,9 @@ services:
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "docker.local,discord.notify"
+    # host.docker.internal lets monitors reach host-network/published ports (e.g. minecraft).
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     networks:
       - "traefik_default"
     ports:
@@ -347,7 +355,119 @@ services:
     volumes:
       - "uptime_kuma_data:/app/data"
 
+  # AutoKuma — turns `kuma.*` container labels into Uptime Kuma monitors, so monitoring
+  # lives next to each service in its compose file (like traefik.*/homepage.*/wud.*).
+  # Monitors it creates are tagged "AutoKuma"; hand-made monitors in the UI are left alone.
+  # A monitor is deleted DELETE_GRACE_PERIOD after its labels disappear (container removed);
+  # a merely *stopped* container keeps its monitor, so it alerts.
+  #
+  # Usage on a service — one snippet per container, see context/patterns.md "Uptime Kuma":
+  #   kuma.__health: '"Sonarr", "http://sonarr:8989/ping", "OK"'
+  #     args: display name, URL, optional keyword that must appear in the body.
+  #     http://  -> internal check, grouped under "Stack: <compose project>"
+  #     https:// -> edge check through Traefik (+TLS expiry alert), grouped under "Edge"
+  autokuma:
+    container_name: "autokuma"
+    # The uptime-kuma-v1-* tags talk to Uptime Kuma 1.x. If uptime-kuma moves to 2.x,
+    # switch this to the plain ghcr.io/bigboot/autokuma tag at the same time.
+    image: "ghcr.io/bigboot/autokuma:uptime-kuma-v1-latest"
+    environment:
+      TZ: "${TZ}"
+      AUTOKUMA__KUMA__URL: "http://uptime-kuma:3001"
+      # Soft defaults so a missing var can't break `nova up tools` for the whole stack;
+      # AutoKuma just fails to log in and says so in its logs.
+      AUTOKUMA__KUMA__USERNAME: "${UPTIME_KUMA_USERNAME:-}"
+      AUTOKUMA__KUMA__PASSWORD: "${UPTIME_KUMA_PASSWORD:-}"
+      # Read-only shared proxy: AutoKuma only lists containers.
+      DOCKER_HOST: "tcp://socket-proxy:2375"
+      AUTOKUMA__DOCKER__HOSTS: "tcp://socket-proxy:2375"
+      # Skip the <hash>_<name> temp containers compose makes during a recreate.
+      AUTOKUMA__DOCKER__EXCLUDE_CONTAINER_PATTERNS: "^[a-f0-9]{12}_"
+      AUTOKUMA__ON_DELETE: "delete"
+      # Long enough to ride out a `nova recreate` without dropping monitor history.
+      AUTOKUMA__DELETE_GRACE_PERIOD: "600"
+      # Per-type (not `*`) so groups don't get notifications and double-alert.
+      # 2 retries x 30s: a service must be down ~2 min before ntfy fires.
+      AUTOKUMA__DEFAULT_SETTINGS: |-
+        http.max_retries: 2
+        http.retry_interval: 30
+        http.notification_name_list: ["nova-uptime"]
+        keyword.max_retries: 2
+        keyword.retry_interval: 30
+        keyword.notification_name_list: ["nova-uptime"]
+        dns.max_retries: 2
+        dns.retry_interval: 30
+        dns.notification_name_list: ["nova-uptime"]
+        gamedig.max_retries: 2
+        gamedig.retry_interval: 30
+        gamedig.notification_name_list: ["nova-uptime"]
+      # The `health` snippet. Each container also declares its own group; identical
+      # definitions from several containers collapse into one, so a new stack needs
+      # no extra setup.
+      AUTOKUMA__SNIPPETS__HEALTH: |-
+        {% set id = container_name | slugify %}
+        {% if args[1] is starting_with("https://") %}
+        {% set group = "edge" %}
+        {% set group_name = "Edge (HTTPS via Traefik)" %}
+        {% else %}
+        {% set project = container.Labels["com.docker.compose.project"] %}
+        {% set group = "stack-" ~ project %}
+        {% set group_name = "Stack: " ~ project %}
+        {% endif %}
+        {% if args | length > 2 %}
+        {% set type = "keyword" %}
+        {% else %}
+        {% set type = "http" %}
+        {% endif %}
+        {{ group }}.group.name: {{ group_name }}
+        {{ id }}.{{ type }}.name: {{ args[0] }}
+        {{ id }}.{{ type }}.url: {{ args[1] }}
+        {{ id }}.{{ type }}.parent_name: {{ group }}
+        {% if type == "keyword" %}
+        {{ id }}.{{ type }}.keyword: {{ args[2] }}
+        {% endif %}
+        {% if group == "edge" %}
+        {{ id }}.{{ type }}.expiry_notification: true
+        {% endif %}
+    labels:
+      # The ntfy notification every AutoKuma monitor uses (see DEFAULT_SETTINGS).
+      # Its id must not match any monitor id: ids share one namespace, and the ntfy
+      # container's own monitor is already "ntfy" (from its container name).
+      # Lives here, not on ntfy, so it exists whenever AutoKuma does. Internal URL:
+      # Kuma and ntfy share traefik_default, so alerts don't depend on Traefik.
+      kuma.nova-uptime.notification.name: "ntfy (nova)"
+      kuma.nova-uptime.notification.active: "true"
+      kuma.nova-uptime.notification.config: '{"type": "ntfy", "ntfyserverurl": "http://ntfy", "ntfytopic": "nova-uptime", "ntfyPriority": 4, "ntfyAuthenticationMethod": "none"}'
+      homepage.group: "Infrastructure"
+      homepage.name: "AutoKuma"
+      homepage.icon: "uptime-kuma.svg"
+      homepage.description: "Builds Uptime Kuma monitors from kuma.* labels"
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "docker.local,discord.notify"
+    mem_limit: "128m"
+    networks:
+      - "traefik_default"
+      - "socket_proxy"
+    pids_limit: 100
+    security_opt:
+      - "no-new-privileges:true"
+    cap_drop:
+      - "ALL"
+    read_only: true
+    tmpfs:
+      - "/tmp:size=16m"
+    depends_on:
+      - "uptime-kuma"
+    restart: "unless-stopped"
+    volumes:
+      # AutoKuma's id mapping (sled db). Derived state: losing it means AutoKuma
+      # re-creates its monitors, so a plain compose-managed volume is enough.
+      - "autokuma_data:/data"
+
 volumes:
+
+  autokuma_data: {}
 
   uptime_kuma_data:
     external: true

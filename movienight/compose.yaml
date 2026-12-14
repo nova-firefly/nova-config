@@ -77,6 +77,14 @@ services:
       - "SMTP_FROM=${MOVIENIGHT_SMTP_FROM:-noreply@movienight.local}"
       - "APP_URL=https://movienight.${NOVA_DOMAIN}"
     labels:
+      # GraphQL is POST-only (GET trips CSRF protection), so this is spelled out instead of kuma.__health.
+      kuma.movienight-api.keyword.name: "MovieNight API"
+      kuma.movienight-api.keyword.url: "https://movienight.${NOVA_DOMAIN}/graphql"
+      kuma.movienight-api.keyword.method: "POST"
+      kuma.movienight-api.keyword.body: '{"query": "{__typename}"}'
+      kuma.movienight-api.keyword.http_body_encoding: "json"
+      kuma.movienight-api.keyword.keyword: "__typename"
+      kuma.movienight-api.keyword.parent_name: "edge"
       traefik.enable: "true"
       traefik.http.routers.movienight-api.rule: "Host(`movienight.${NOVA_DOMAIN}`) && PathPrefix(`/graphql`)"
       traefik.http.routers.movienight-api.entrypoints: "websecure"
@@ -101,6 +109,7 @@ services:
     healthcheck:
       disable: true
     labels:
+      kuma.__health: '"MovieNight", "https://movienight.${NOVA_DOMAIN}/"'
       traefik.enable: "true"
       traefik.http.routers.movienight.rule: "Host(`movienight.${NOVA_DOMAIN}`)"
       traefik.http.routers.movienight.entrypoints: "websecure"

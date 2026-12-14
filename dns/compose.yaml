@@ -108,6 +108,15 @@ services:
       retries: 3
       start_period: 20s
     labels:
+      # AdGuard is host-network; 172.17.0.1 is the docker0 gateway (= the host) and AdGuard binds 0.0.0.0.
+      # Resolving a public name proves both the listener and its upstreams work.
+      kuma.stack-dns.group.name: "Stack: dns"
+      kuma.adguard-dns.dns.name: "AdGuard DNS"
+      kuma.adguard-dns.dns.hostname: "example.com"
+      kuma.adguard-dns.dns.dns_resolve_server: "172.17.0.1"
+      kuma.adguard-dns.dns.dns_resolve_type: "A"
+      kuma.adguard-dns.dns.port: "53"
+      kuma.adguard-dns.dns.parent_name: "stack-dns"
       homepage.group: "Infrastructure"
       homepage.name: "AdGuard Home"
       homepage.icon: "adguard-home.svg"

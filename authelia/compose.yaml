@@ -63,6 +63,14 @@ services:
       start_period: 30s
     image: "authelia/authelia:4"
     labels:
+      # Gate check: a protected route must answer 302 -> login. Catches a broken forward-auth
+      # chain (which fails open or 500s) that per-app checks on internal URLs never see.
+      kuma.authelia-gate.http.name: "Authelia gate (protected route redirects to login)"
+      kuma.authelia-gate.http.url: "https://status.${NOVA_DOMAIN}/"
+      kuma.authelia-gate.http.accepted_statuscodes: '["300-399"]'
+      kuma.authelia-gate.http.max_redirects: "0"
+      kuma.authelia-gate.http.parent_name: "edge"
+      kuma.__health: '"Authelia", "https://auth.${NOVA_DOMAIN}/api/health", "OK"'
       traefik.enable: "true"
       traefik.http.routers.authelia.rule: "Host(`auth.${NOVA_DOMAIN}`)"
       traefik.http.routers.authelia.entrypoints: "websecure"

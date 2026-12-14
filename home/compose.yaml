@@ -24,6 +24,7 @@ services:
       start_period: 120s
     image: "ghcr.io/home-assistant/home-assistant:stable"
     labels:
+      kuma.__health: '"Home Assistant", "https://ha.${NOVA_DOMAIN}/manifest.json", "Home Assistant"'
       homepage.group: "Home Automation"
       homepage.name: "Home Assistant"
       homepage.icon: "home-assistant.svg"

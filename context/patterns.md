@@ -431,8 +431,52 @@ Self-hosted ntfy (`tools` stack) at `ntfy.${NOVA_DOMAIN}`. Topics:
 | Topic | Publisher | Contents |
 |---|---|---|
 | `nova-compose` (`NTFY_TOPIC`) | `nova.sh` | up/down/update/heal/reconcile results |
+| `nova-uptime` | Uptime Kuma (via AutoKuma) | end-to-end check failures/recoveries and TLS expiry (see "Uptime Kuma Monitors") |
 | `nova-hardware` | Beszel | every Beszel alert: host down, CPU/memory/disk/temperature thresholds, container health, S.M.A.R.T. drive FAILED |
 
 Discord (`discord.notify`) stays for WUD image-update chatter only.
 
 **Beszel setup (one account, set in the UI, not compose):** Settings → Notifications → `ntfy://ntfy:80/nova-hardware?scheme=http&title=Beszel`. The hub reaches ntfy directly on `traefik_default` (plain HTTP), not through Traefik. That only works because the account is an **admin**: Beszel blocks internal notification hosts for non-admin accounts (`internal/alerts/notification_client.go`). S.M.A.R.T. pass→FAIL notifications are built in (no opt-in) and go to every user the system is shared with (`internal/alerts/alerts_smart.go`); all other alerts are enabled per system in the UI. Declarative provisioning of notifications is upstream issue henrygd/beszel#2527.
+
+## Uptime Kuma Monitors (AutoKuma labels)
+
+Uptime Kuma monitors are **declared as labels** on the service they test. `autokuma` (tools
+stack) syncs them into Kuma, removes them about 10 min after the container is gone, and
+leaves hand-made UI monitors alone.
+
+**What Kuma is for here:** what Beszel and Docker healthchecks can't see — whether a
+user can actually reach the app. Beszel already alerts on container health (`nova-hardware`),
+and `nova-heal` restarts stopped containers, so **don't add plain container-is-running
+(`docker`-type) monitors**. In Kuma 1.x an unhealthy container only shows PENDING anyway.
+
+### Rules for a meaningful check
+- **User-facing route → edge check** (`https://<app>.${NOVA_DOMAIN}/...`). It goes through
+  Traefik, TLS and AdGuard's LAN rewrite, so one monitor covers the whole path, and it alerts
+  on cert expiry.
+- **Behind Authelia → internal check** (`http://<container>:<port>/...`). An edge request
+  without a login stops at Authelia's 302 and never reaches the app. The `authelia-gate`
+  monitor checks the forward-auth chain once for all of them.
+- **Hit a real health/API endpoint and match a keyword** (`/ping` → `OK`, `/api/server/ping`
+  → `pong`), not the SPA root. Many SPAs answer 200 for any path. zwave-js-ui's `/health` is
+  one example, so it has no monitor.
+- **Skip** Sablier-managed services (idle-stopped on purpose), one-shot/cron containers
+  (kometa, recyclarr, decluttarr) and internal plumbing (socket proxies, runners, databases).
+
+### The `health` snippet (one per container)
+```yaml
+labels:
+  kuma.__health: '"Sonarr", "http://sonarr:8989/ping", "OK"'               # internal, keyword
+  kuma.__health: '"Immich", "https://immich.${NOVA_DOMAIN}/api/server/ping", "pong"'  # edge
+```
+Args (JSON, double quotes): display name, URL, optional keyword. A `keyword` monitor is made
+when a keyword is given, `http` otherwise. `http://` URLs go into the group
+`Stack: <compose project>`, `https://` URLs into `Edge (HTTPS via Traefik)` with TLS-expiry alerts.
+The monitor id is the slugified container name. **Ids share one namespace across monitors, groups and notifications**, so a raw-label id must not equal any container name. The notification is `nova-uptime`, not `ntfy`, for that reason. Retries (2 × 30s) and the ntfy notification come
+from `AUTOKUMA__DEFAULT_SETTINGS` in `tools/compose.yaml`.
+
+### Anything else → raw labels
+`kuma.<id>.<type>.<setting>: <value>` (POST/GraphQL, DNS, GameDig, expected 302…). Set
+`parent_name` to an existing group id (`edge`, `stack-<project>`). If no snippet in that stack
+declares the group, declare it too (`kuma.stack-dns.group.name: "Stack: dns"`). Examples:
+`movienight-backend` (POST), `authelia` (gate), `adguard` (dns), `minecraft` (gamedig).
+Field names: https://autokuma.bigboot.dev/dev/entity-types/
