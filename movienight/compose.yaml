@@ -82,9 +82,9 @@ services:
       traefik.http.routers.movienight-api.entrypoints: "websecure"
       traefik.http.routers.movienight-api.tls: "true"
       traefik.http.services.movienight-api.loadbalancer.server.port: "4000"
-      wud.watch: "true"
-      wud.watch.digest: "true"
-      wud.trigger.include: "docker.local,discord.notify"
+      # Private GHCR package: WUD gets 401 without a PAT. CI (runner-movienight)
+      # deploys on every push, so WUD watching it was only a redundant drift alarm.
+      wud.watch: "false"
     networks:
       - "traefik_default"
       - "movienight_internal"
@@ -111,9 +111,9 @@ services:
       homepage.icon: "mdi-popcorn"
       homepage.href: "https://movienight.${NOVA_DOMAIN}"
       homepage.description: "Movie Suggestion App"
-      wud.watch: "true"
-      wud.watch.digest: "true"
-      wud.trigger.include: "docker.local,discord.notify"
+      # Private GHCR package: WUD gets 401 without a PAT. CI (runner-movienight)
+      # deploys on every push, so WUD watching it was only a redundant drift alarm.
+      wud.watch: "false"
     networks:
       - "traefik_default"
     restart: "unless-stopped"

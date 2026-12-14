@@ -160,7 +160,7 @@ docker volume create authelia_data && docker volume create authelia_redis
 | qbittorrent | lscr.io/linuxserver/qbittorrent | (via gluetun) 8090 | qbittorrent.NOVA_DOMAIN | Torrent client; `network_mode: service:gluetun`; WebUI on 8090 (WEBUI_PORT=8090) |
 | metube | ghcr.io/alexta69/metube | 8081 (no host port) | metube.NOVA_DOMAIN | yt-dlp web UI behind Authelia, for films free on YouTube. Saves to `/srv/downloads/metube`, which Radarr sees as `/metube` for Manual Import. YouTube "Free with ads" titles are DRM-locked and won't download |
 | decluttarr | ghcr.io/manimatter/decluttarr | — | — | Auto-cleans stalled / failed / slow downloads from *arr queues; config in `../decluttarr/config.yaml` (root-level dir); no UI |
-| recyclarr | ghcr.io/recyclarr/recyclarr | — | — | Syncs TRaSH Guides quality profiles + custom formats to Sonarr & Radarr; config in `../recyclarr/recyclarr.yml`; cron via `CRON_SCHEDULE` (default 04:00 daily); no UI |
+| recyclarr | ghcr.io/recyclarr/recyclarr:8 (no `:latest` upstream) | — | — | Syncs TRaSH Guides quality profiles + custom formats to Sonarr & Radarr; config in `../recyclarr/recyclarr.yml`; cron via `CRON_SCHEDULE` (default 04:00 daily); no UI |
 
 **Key:** qbittorrent runs inside gluetun's network namespace (`network_mode: service:gluetun`). Traefik labels are on gluetun, not the sidecar.
 
@@ -269,7 +269,7 @@ so they survive the udev reapply (NVIDIA's documented workaround). Immediate rec
 
 **Routing:** Traefik routes `/graphql` to backend, everything else to frontend — both on `movienight.NOVA_DOMAIN`
 
-**Image:** Both images are built by CI in [`nova-firefly/movienight`](https://github.com/nova-firefly/movienight) on push to `master` and published to GHCR. Deploy runs on `runner-movienight` (self-hosted, see `context/patterns.md § CI Deploy via Self-Hosted Runner`) and does `docker compose pull && up -d` against `movienight/compose.yaml`, gated on all three services reporting `running`. `deploy-test.yml` uses the same runner via the shared `movienight-test` label to deploy PR branches to `movienight-test`. WUD watches the digest of `:latest` and notifies on Discord (redundant with the runner deploy but kept as a drift alarm); redeploy manually with `./nova.sh update movienight`.
+**Image:** Both images are built by CI in [`nova-firefly/movienight`](https://github.com/nova-firefly/movienight) on push to `master` and published to GHCR. Deploy runs on `runner-movienight` (self-hosted, see `context/patterns.md § CI Deploy via Self-Hosted Runner`) and does `docker compose pull && up -d` against `movienight/compose.yaml`, gated on all three services reporting `running`. `deploy-test.yml` uses the same runner via the shared `movienight-test` label to deploy PR branches to `movienight-test`. WUD does not watch these images (private GHCR packages return 401 to WUD, and the runner deploy makes it redundant); redeploy manually with `./nova.sh update movienight`.
 
 **Required env:** `MOVIENIGHT_DB_PASSWORD`
 
