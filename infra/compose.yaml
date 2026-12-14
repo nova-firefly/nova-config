@@ -1,4 +1,4 @@
-# Infrastructure Stack - Traefik, Arcane, WUD, DuckDNS, Homepage, Glances, Volume Sharer, Scrutiny
+# Infrastructure Stack - Traefik, Arcane, WUD, DuckDNS, Homepage, Glances, Volume Sharer, Beszel
 # Usage: ./nova.sh up infra   (or: docker compose -f infra/compose.yaml up -d)
 # Requires .env file for: DUCKDNS_TOKEN, NOVA_DOMAIN
 
@@ -52,11 +52,11 @@ services:
     environment:
       - "SUBDOMAINS=${DUCKDNS_SUBDOMAIN}"
       - "TOKEN=${DUCKDNS_TOKEN}"
-    image: "lscr.io/linuxserver/duckdns:latest"
+    image: "ghcr.io/linuxserver/duckdns:latest"
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     restart: "unless-stopped"
 
   homepage:
@@ -84,7 +84,7 @@ services:
       traefik.http.services.homepage.loadbalancer.server.port: "3000"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
       - "socket_proxy"
@@ -121,7 +121,7 @@ services:
       homepage.description: "Container Management"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     ports:
@@ -167,7 +167,9 @@ services:
       homepage.description: "Compose stack manager"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      # Track only the :1 tag (digest updates); see patterns.md "WUD Labels".
+      wud.tag.include: "^1$"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     restart: "unless-stopped"
@@ -264,7 +266,8 @@ services:
       - "GLANCES_OPT=-w"
       - "DOCKER_HOST=tcp://127.0.0.1:2375"
     healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:61208/api/4/uptime >/dev/null || exit 1"]
+      # Glances 5 moved the REST API from /api/4 to /api/5 (the v4 path now 404s).
+      test: ["CMD-SHELL", "curl -fsS http://localhost:61208/api/5/uptime >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
@@ -278,12 +281,98 @@ services:
       homepage.description: "System Monitoring"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     network_mode: "host"
     pid: "host"
     restart: "unless-stopped"
     volumes:
       - "/:/rootfs:ro"
+
+  beszel:
+    # Monitoring hub: keeps host + per-container CPU/memory/network history (Glances is
+    # live-only). Agents connect in over WebSocket; SSH mode is off.
+    container_name: "beszel"
+    environment:
+      - "TZ=${TZ}"
+      - "APP_URL=https://beszel.${NOVA_DOMAIN}"
+      - "DISABLE_SSH=true"
+    image: "henrygd/beszel:latest"
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.beszel.rule: "Host(`beszel.${NOVA_DOMAIN}`)"
+      traefik.http.routers.beszel.entrypoints: "websecure"
+      traefik.http.routers.beszel.tls: "true"
+      traefik.http.routers.beszel.middlewares: "authelia@file"
+      traefik.http.routers.beszel.service: "beszel"
+      # /api bypasses Authelia: Beszel's (PocketBase) SDK sends `Authorization: <token>`
+      # with no scheme, which Authelia's forward-auth rejects with a 401 + Basic
+      # challenge (browser login popup). The API is still gated by Beszel's own auth.
+      traefik.http.routers.beszel-api.rule: "Host(`beszel.${NOVA_DOMAIN}`) && PathPrefix(`/api`)"
+      traefik.http.routers.beszel-api.entrypoints: "websecure"
+      traefik.http.routers.beszel-api.tls: "true"
+      traefik.http.routers.beszel-api.service: "beszel"
+      traefik.http.services.beszel.loadbalancer.server.port: "8090"
+      homepage.group: "Infrastructure"
+      homepage.name: "Beszel"
+      homepage.icon: "beszel.png"
+      homepage.href: "https://beszel.${NOVA_DOMAIN}"
+      homepage.description: "Resource history (host + containers)"
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "docker.local,discord.notify"
+    networks:
+      - "traefik_default"
+    ports:
+      # Loopback only, for the host-networked agent's WebSocket (bypasses Authelia).
+      # 8090 on the host is taken by qBittorrent.
+      - "127.0.0.1:8091:8090/tcp"
+    restart: "unless-stopped"
+    volumes:
+      - "beszel_data:/beszel_data"
+
+  beszel-agent:
+    # Host-networked so it sees real host network stats. Reads Docker through the
+    # shared read-only socket-proxy (CONTAINERS=1 is all it needs), not docker.sock.
+    # KEY and TOKEN come from the hub: Settings -> Tokens (universal token) and the
+    # "Add System" dialog (public key). Until both are set in .env this container
+    # restart-loops; that's expected on first deploy.
+    #
+    # S.M.A.R.T. (replaces Scrutiny): the :alpine image ships smartctl. Drives are mapped
+    # by WWN, never by host sdX name — sdX reshuffled after the Oct 2026 board swap.
+    # Docker resolves each by-id symlink when the container is created, so the
+    # container-side names below are stable by role. Only SATA drives here, so
+    # SYS_RAWIO is enough; NVMe would also need SYS_ADMIN.
+    cap_add:
+      - "SYS_RAWIO"
+    container_name: "beszel-agent"
+    depends_on:
+      - "socket-proxy"
+      - "beszel"
+    devices:
+      - "/dev/disk/by-id/wwn-0x5001b44f2a9cf9fc:/dev/sda"   # SanDisk Ultra II 480GB SSD — boot
+      - "/dev/disk/by-id/wwn-0x50014ee6064fe1a7:/dev/sdb"   # WD 2TB (WD2003FZEX) — /data1
+      - "/dev/disk/by-id/wwn-0x50014ee2101ae7a2:/dev/sdc"   # WD 1TB (WD10EZEX) — /data2
+      - "/dev/disk/by-id/wwn-0x5000cca0b0dfa69c:/dev/sdd"   # WD 10TB (WD101EFBX) — /data3
+    environment:
+      - "TZ=${TZ}"
+      - "HUB_URL=http://127.0.0.1:8091"
+      - "KEY=${BESZEL_AGENT_KEY:-}"
+      - "TOKEN=${BESZEL_AGENT_TOKEN:-}"
+      - "DOCKER_HOST=tcp://127.0.0.1:2375"
+      # Image checks call /images/*, which the shared socket-proxy blocks (IMAGES=0) —
+      # every container produced a 403. WUD already tracks image updates.
+      - "DOCKER_IMAGE_CHECK=false"
+      # No TCP listener on the host: SSH mode is disabled on the hub anyway.
+      - "LISTEN=/var/lib/beszel-agent/beszel.sock"
+    image: "henrygd/beszel-agent:alpine"
+    labels:
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "docker.local,discord.notify"
+    network_mode: "host"
+    restart: "unless-stopped"
+    volumes:
+      - "beszel_agent_data:/var/lib/beszel-agent"
 
   volume-sharer:
     container_name: "volume-sharer"
@@ -319,24 +408,33 @@ services:
       - "WUD_WATCHER_LOCAL_CRON=0 4 * * *"
       - "WUD_WATCHER_LOCAL_WATCHBYDEFAULT=false"
       # Triggers:
-      #   discord.notify — default for third-party images; human-in-the-loop deploys via
-      #     Arcane UI or `nova.sh update`. Avoids silent breakage from upstream surprises
-      #     (see commit f5f901c for the history that motivated this).
-      #   docker.local   — opt-in auto-recreate for images we publish ourselves
-      #     (ghcr.io/nova-firefly/*, ghcr.io/kjsb25/*). Safe because we control when
-      #     changes ship via CI.
+      #   docker.local   — auto-update: pull + recreate at the 04:00 watcher run. Used by
+      #     app containers on floating tags. Recreate clones the running container's
+      #     config, so compose/.env drift can't break it (the cause of the f5f901c rollback,
+      #     which used the old dockercompose trigger).
+      #   discord.notify — every watched container. Notify-only containers (infra, auth,
+      #     DNS, home, DBs, pinned versions) list only this and are deployed by hand.
+      #   Policy and the auto/notify split: context/patterns.md "WUD Labels".
       - "WUD_TRIGGER_DISCORD_NOTIFY_URL=${DISCORD_WEBHOOK_URL}"
       - "WUD_TRIGGER_DISCORD_NOTIFY_ONCE=true"
       - "WUD_TRIGGER_DOCKER_LOCAL_PRUNE=true"
-      # Registries - lscr.io (LinuxServer) images not auto-detected without this
-      - "WUD_REGISTRY_LSCR_PUBLIC_URL=https://lscr.io"
+      # Never auto-apply a semver MAJOR tag change (e.g. recyclarr :8 -> :9). Digest
+      # updates on floating tags and minor/patch tag bumps still apply.
+      - "WUD_TRIGGER_DOCKER_LOCAL_THRESHOLD=minor"
+      # Registries: LinuxServer images use ghcr.io/linuxserver/* (same images as
+      # lscr.io, which just redirects to ghcr). WUD 8.4.0's lscr provider requires
+      # credentials and hands them to docker pull, which ghcr rejects, so lscr.io
+      # refs can't be auto-updated. Don't use lscr.io in compose files.
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null || exit 1"]
       interval: 30s
       timeout: 5s
       retries: 3
       start_period: 30s
-    image: "getwud/wud"
+    # Pinned: 9.x made auth mandatory and exits on boot when no admin is configured.
+    # Authelia already guards wud.${NOVA_DOMAIN}. Moving to 9.x means adding
+    # WUD_AUTH_ADMIN_USER/PASSWORD (or Authelia OIDC); /store is already persisted.
+    image: "getwud/wud:8.4.0"
     labels:
       traefik.enable: "true"
       traefik.http.routers.wud.rule: "Host(`wud.${NOVA_DOMAIN}`)"
@@ -356,50 +454,9 @@ services:
       - "3003:3000/tcp"
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock"
-
-  scrutiny:
-    container_name: "scrutiny"
-    cap_add:
-      - "SYS_RAWIO"       # Required to issue ATA/SCSI passthrough commands for SMART
-      - "SYS_ADMIN"       # Required for NVMe SMART access on some kernels
-    devices:
-      - "/dev/sda:/dev/sda"
-      - "/dev/sdb:/dev/sdb"
-      - "/dev/sdc:/dev/sdc"
-      - "/dev/sdd:/dev/sdd"
-    environment:
-      - "TZ=${TZ}"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/health >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
-    image: "ghcr.io/analogj/scrutiny:master-omnibus"
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.scrutiny.rule: "Host(`scrutiny.${NOVA_DOMAIN}`)"
-      traefik.http.routers.scrutiny.entrypoints: "websecure"
-      traefik.http.routers.scrutiny.tls: "true"
-      traefik.http.routers.scrutiny.middlewares: "authelia@file"
-      traefik.http.services.scrutiny.loadbalancer.server.port: "8080"
-      homepage.group: "Infrastructure"
-      homepage.name: "Scrutiny"
-      homepage.icon: "scrutiny.png"
-      homepage.href: "https://scrutiny.${NOVA_DOMAIN}"
-      homepage.description: "Hard Drive Health (S.M.A.R.T.)"
-      wud.watch: "true"
-      wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
-    networks:
-      - "traefik_default"
-    ports:
-      - "8082:8080/tcp"
-    restart: "unless-stopped"
-    volumes:
-      - "../scrutiny/scrutiny.yaml:/opt/scrutiny/config/scrutiny.yaml:ro"
-      - "scrutiny_data:/opt/scrutiny/data"
-      - "/run/udev:/run/udev:ro"
+      # Persists notified-update state; without it NOTIFY_ONCE resets on every
+      # recreate and WUD re-sends every pending update, tripping Discord's 429.
+      - "wud_store:/store"
 
   # --- On-demand container spin-up (Sablier + scoped socket proxy) ---
   # Sablier stops idle containers and restarts them on the next HTTP request via
@@ -544,7 +601,7 @@ services:
 
   runner-nova-config:
     container_name: "runner-nova-config"
-    image: "myoung34/github-runner@sha256:67c2447f2717227277560b76ba7e281e9f981d13508fe934b9f9f3cfd68e2d52"
+    image: "myoung34/github-runner@sha256:07628b11af23cfcb593bb213622a054717697f93705b791b858dc9a3c7794584"
     init: true
     cap_drop:
       - "ALL"
@@ -595,7 +652,7 @@ services:
     # Single runner serves both movienight and movienight-test workflows via the
     # shared `movienight,movienight-test` labels — see decision #6 in the Phase 1
     # spec (one runner per repo, not per environment).
-    image: "myoung34/github-runner@sha256:67c2447f2717227277560b76ba7e281e9f981d13508fe934b9f9f3cfd68e2d52"
+    image: "myoung34/github-runner@sha256:07628b11af23cfcb593bb213622a054717697f93705b791b858dc9a3c7794584"
     init: true
     cap_drop:
       - "ALL"
@@ -641,63 +698,21 @@ services:
           cpus: "1.0"
           memory: "512M"
 
-  runner-todoassist:
-    container_name: "runner-todoassist"
-    image: "myoung34/github-runner@sha256:67c2447f2717227277560b76ba7e281e9f981d13508fe934b9f9f3cfd68e2d52"
-    init: true
-    cap_drop:
-      - "ALL"
-    # The image starts as root, `chown -R runner:runner /actions-runner`, then
-    # su-exec's down to uid 1001. That init sequence needs CHOWN + FOWNER (fix
-    # ownership), DAC_OVERRIDE (root writing into the freshly-chown'd dir), and
-    # SETUID + SETGID (privilege drop). Without them the runner user cannot
-    # write .env / .path / _diag, and Runner.Listener aborts with exit 134.
-    # These caps are only exercised during ~1s of container startup — the runner
-    # process itself does not need them and workflow jobs run under su-exec.
-    cap_add:
-      - "CHOWN"
-      - "DAC_OVERRIDE"
-      - "FOWNER"
-      - "SETUID"
-      - "SETGID"
-    security_opt:
-      - "no-new-privileges:true"
-    tmpfs:
-      - "/tmp"
-      - "/_work"
-    environment:
-      - "ACCESS_TOKEN=${GH_PAT}"
-      - "REPO_URL=https://github.com/nova-firefly/todoassist"
-      - "RUNNER_NAME=runner-todoassist"
-      - "RUNNER_SCOPE=repo"
-      - "LABELS=nova,todoassist"
-      - "EPHEMERAL=true"
-      - "DISABLE_AUTO_UPDATE=true"
-      - "RUNNER_WORKDIR=/_work"
-      - "DOCKER_HOST=tcp://runners-socket-proxy:2375"
-    labels:
-      wud.watch: "false"
-    networks:
-      - "runners_net"
-    restart: "unless-stopped"
-    volumes:
-      - "/srv/nova-config:/nova-config:ro"
-      - "runner_todoassist_state:/runner"
-    deploy:
-      resources:
-        limits:
-          cpus: "1.0"
-          memory: "512M"
-
 volumes:
 
   traefik_acme:
     external: true
 
+  beszel_data:
+    external: true
+
+  beszel_agent_data:
+    external: true
+
   samba_config:
     external: true
 
-  scrutiny_data:
+  wud_store:
     external: true
 
   arcane_data:
@@ -709,5 +724,3 @@ volumes:
   runner_nova_config_state:
 
   runner_movienight_state:
-
-  runner_todoassist_state:

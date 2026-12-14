@@ -1,4 +1,4 @@
-# Media Stack - Plex, *arr apps, Gluetun + qBittorrent, Tautulli, Seerr
+# Media Stack - Plex, *arr apps, Gluetun + qBittorrent, MeTube, Tautulli, Seerr
 # Usage: ./nova.sh up media   (or: docker compose -f media/compose.yaml up -d)
 # Requires .env file for: PLEX_CLAIM_TOKEN, MULLVAD_WIREGUARD_*, NOVA_DOMAIN
 
@@ -53,7 +53,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    image: "lscr.io/linuxserver/bazarr:latest"
+    image: "ghcr.io/linuxserver/bazarr:latest"
     labels:
       traefik.enable: "true"
       traefik.http.routers.bazarr.rule: "Host(`bazarr.${NOVA_DOMAIN}`)"
@@ -68,7 +68,7 @@ services:
       homepage.description: "Subtitle Management"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     ports:
@@ -110,7 +110,7 @@ services:
       homepage.description: "Media Requests"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     ports:
@@ -169,6 +169,16 @@ services:
             - driver: nvidia
               count: 1
               capabilities: [gpu]
+    # Explicit device nodes on top of the nvidia reservation. On cgroup v2 + the systemd
+    # cgroup driver, the toolkit's own GPU grant lives outside systemd's bookkeeping, and a
+    # udev event / daemon-reload silently wipes it from running containers. NVENC then
+    # fails with CUDA_ERROR_NO_DEVICE until plex is recreated (Dec 1 and Dec 10 2026).
+    # Devices listed here go into the container's systemd scope (DeviceAllow) and survive.
+    # This is NVIDIA's documented workaround; the host-side no-cgroups change didn't hold.
+    devices:
+      - "/dev/nvidiactl:/dev/nvidiactl"
+      - "/dev/nvidia0:/dev/nvidia0"
+      - "/dev/nvidia-uvm:/dev/nvidia-uvm"
     hostname: "${NOVA_HOSTNAME}"
     healthcheck:
       test: ["CMD-SHELL", "curl -fsS http://localhost:32400/identity >/dev/null || exit 1"]
@@ -187,7 +197,7 @@ services:
       homepage.description: "Media Server"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     network_mode: "host"
     restart: "unless-stopped"
     volumes:
@@ -233,7 +243,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    image: "lscr.io/linuxserver/prowlarr:latest"
+    image: "ghcr.io/linuxserver/prowlarr:latest"
     labels:
       traefik.enable: "true"
       traefik.http.routers.prowlarr.rule: "Host(`prowlarr.${NOVA_DOMAIN}`)"
@@ -252,7 +262,7 @@ services:
       homepage.description: "Indexer Management"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "media"
       - "traefik_default"
@@ -317,7 +327,7 @@ services:
       homepage.description: "Movie Management"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "media"
       - "traefik_default"
@@ -329,7 +339,74 @@ services:
       - "/data2/movies:/plex_movies_2"
       - "/data3/movies:/plex_movies_3"
       - "/srv/downloads/qbittorrent:/downloads"
+      - "/srv/downloads/metube:/metube"
       - "radarr_config:/config"
+
+  # yt-dlp web UI for films legitimately free on YouTube (public domain, creator uploads).
+  # Not an *arr download client: grab the URL here, then Radarr → Wanted → Manual Import
+  # from /metube. Downloads share the /srv/downloads LV with qBittorrent (see patterns.md).
+  metube:
+    cap_drop:
+      - "AUDIT_CONTROL"
+      - "BLOCK_SUSPEND"
+      - "DAC_READ_SEARCH"
+      - "IPC_LOCK"
+      - "IPC_OWNER"
+      - "LEASE"
+      - "LINUX_IMMUTABLE"
+      - "MAC_ADMIN"
+      - "MAC_OVERRIDE"
+      - "NET_ADMIN"
+      - "NET_BROADCAST"
+      - "SYSLOG"
+      - "SYS_ADMIN"
+      - "SYS_BOOT"
+      - "SYS_MODULE"
+      - "SYS_NICE"
+      - "SYS_PACCT"
+      - "SYS_PTRACE"
+      - "SYS_RAWIO"
+      - "SYS_RESOURCE"
+      - "SYS_TIME"
+      - "SYS_TTY_CONFIG"
+      - "WAKE_ALARM"
+    container_name: "metube"
+    environment:
+      - "PGID=${PGID}"
+      - "PUID=${PUID}"
+      - "TZ=${TZ}"
+      - "DEFAULT_THEME=dark"
+      # Merge best video+audio into mkv, which Plex and Radarr both handle cleanly.
+      - 'YTDL_OPTIONS={"merge_output_format": "mkv"}'
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:8081/ >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    image: "ghcr.io/alexta69/metube:latest"
+    labels:
+      traefik.enable: "true"
+      traefik.http.routers.metube.rule: "Host(`metube.${NOVA_DOMAIN}`)"
+      traefik.http.routers.metube.entrypoints: "websecure"
+      traefik.http.routers.metube.tls: "true"
+      traefik.http.routers.metube.middlewares: "authelia@file"
+      traefik.http.services.metube.loadbalancer.server.port: "8081"
+      homepage.group: "Downloads"
+      homepage.name: "MeTube"
+      homepage.icon: "metube.png"
+      homepage.href: "https://metube.${NOVA_DOMAIN}"
+      homepage.description: "YouTube downloads for Radarr import"
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "docker.local,discord.notify"
+    networks:
+      - "traefik_default"
+    # No host port: MeTube has no auth of its own, so it is only reachable via Authelia.
+    restart: "unless-stopped"
+    volumes:
+      # Own subdir on the downloads LV; CHOWN_DIRS (default true) fixes ownership on first start.
+      - "/srv/downloads/metube:/downloads"
 
   sonarr:
     cap_drop:
@@ -386,7 +463,7 @@ services:
       homepage.description: "TV Show Management"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "media"
       - "traefik_default"
@@ -444,7 +521,7 @@ services:
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "media"
     restart: "unless-stopped"
@@ -492,11 +569,19 @@ services:
       timeout: 10s
       retries: 3
       start_period: 30s
-    image: "ghcr.io/recyclarr/recyclarr:latest"
+    # Upstream stopped publishing :latest (only semver + edge), so :latest 404s.
+    # Pinned to the v8 major on purpose. v9 is breaking: it runs a server, not cron, and needs
+    # RECYCLARR_API_KEY (32+ chars) or it exits at startup. Its schedule moves to settings.yml
+    # (server.schedule.cron), PUID/PGID and the pgrep healthcheck go away, and it needs a state
+    # volume so it does not write into this git-tracked /config. See recyclarr.dev upgrade-guide/v9.0.
+    image: "ghcr.io/recyclarr/recyclarr:8"
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      # Only track the :8 tag itself (digest updates). Stops WUD switching the tag
+      # (e.g. to 9 or 8.x.y), which compose cannot see: see patterns.md "WUD Labels".
+      wud.tag.include: "^8$"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "media"
     restart: "unless-stopped"
@@ -535,7 +620,7 @@ services:
       homepage.description: "Plex Monitoring"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     ports:
@@ -608,7 +693,7 @@ services:
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     restart: "unless-stopped"
@@ -691,7 +776,7 @@ services:
       homepage.statusStyle: "dot"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     ports:
@@ -836,7 +921,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
-    image: "lscr.io/linuxserver/qbittorrent:latest"
+    image: "ghcr.io/linuxserver/qbittorrent:latest"
     labels:
       homepage.group: "Downloads"
       homepage.name: "qBittorrent"
@@ -845,7 +930,7 @@ services:
       homepage.description: "Torrent Client"
       wud.watch: "true"
       wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     depends_on:
       gluetun:
         condition: service_healthy

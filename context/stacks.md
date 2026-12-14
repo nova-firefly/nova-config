@@ -6,19 +6,19 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 
 | Stack | File | Services |
 |-------|------|----------|
-| infra | infra/compose.yaml | traefik, homepage, arcane, dockge, duckdns, glances, volume-sharer, wud, scrutiny, socket-proxy, socket-proxy-sablier, sablier, runners-socket-proxy, nova-config-sync, runner-nova-config, runner-movienight, runner-todoassist |
+| infra | infra/compose.yaml | traefik, homepage, arcane, dockge, duckdns, glances, beszel, beszel-agent, volume-sharer, wud, socket-proxy, socket-proxy-sablier, sablier, runners-socket-proxy, nova-config-sync, runner-nova-config, runner-movienight |
+| dns | dns/compose.yaml | adguard, certs-dumper |
 | authelia | authelia/compose.yaml | authelia, redis |
-| media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, decluttarr, recyclarr, homescreen-hero |
-| immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools |
+| media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, metube, decluttarr, recyclarr, homescreen-hero |
+| immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools, immich-pet-tagger |
 | home | home/compose.yaml | homeassistant, zwave-js-ui, music-assistant, matter-server |
 | movienight | movienight/compose.yaml | movienight-frontend, movienight-backend, movienight-db |
 | dev | dev/compose.yaml | claude-dev |
-| tools | tools/compose.yaml | actual, actual-mcp, stirling-pdf, vikunja, uptime-kuma, ntfy, snapotter, shell |
+| tools | tools/compose.yaml | actual, actual-mcp, stirling-pdf, uptime-kuma, ntfy, snapotter, shell |
 | backup | backup/compose.yaml | backrest |
 | gaming | gaming/compose.yaml | minecraft |
 | movienight-test | movienight-test/compose.yaml | movienight-test-frontend, movienight-test-backend, movienight-test-db (CI-only; excluded from reconcile). Frontend + backend are **on-demand via Sablier** (group `movienight-test`, 60m idle); DB stays running. |
 | strava-hevy | strava-hevy/compose.yaml | strava-hevy |
-| todoassist | todoassist/compose.yaml | todoassist |
 
 ---
 
@@ -29,14 +29,15 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | Service | Image | Port(s) | URL | Notes |
 |---------|-------|---------|-----|-------|
 | traefik | traefik:v3.6 | 80, 443 | traefik.NOVA_DOMAIN | Wildcard TLS via DuckDNS DNS-01 challenge |
-| homepage | ghcr.io/gethomepage/homepage | 3000 | home.NOVA_DOMAIN | Dashboard; reads Docker labels + `../homepage/` config (root-level dir) |
+| homepage | ghcr.io/gethomepage/homepage | 3000 | home.NOVA_DOMAIN | Dashboard; reads Docker labels + `../homepage/` config (root-level dir). Also reachable from the LAN at the same URL via the `dns` stack's DNS rewrite — no separate local dashboard needed. |
 | arcane | ghcr.io/getarcaneapp/arcane | 3552 | arcane.NOVA_DOMAIN | Container management UI (per-container) |
 | dockge | louislam/dockge:1 | 5001 | dockge.NOVA_DOMAIN | Compose stack manager (per-stack); mobile-friendly; reads/writes `<stack>/compose.yaml` on disk via **identity-mapped** `${NOVA_CONFIG_PATH}:${NOVA_CONFIG_PATH}` mount (host path = in-container path) so `../foo` bind-mounts in stack files resolve identically inside Dockge and on the host |
-| duckdns | lscr.io/linuxserver/duckdns | — | — | Dynamic DNS updater |
+| duckdns | ghcr.io/linuxserver/duckdns | — | — | Dynamic DNS updater |
 | glances | nicolargo/glances:latest-full | 61208 (host) | glances.NOVA_DOMAIN | System monitor; host network mode → routed via traefik/dynamic.yaml |
+| beszel | henrygd/beszel:latest | 127.0.0.1:8091 → 8090 | beszel.NOVA_DOMAIN | Monitoring hub with CPU/memory/network **history** for host + every container (Glances is live-only). Behind Authelia; `DISABLE_SSH=true`. Volume `beszel_data` |
+| beszel-agent | henrygd/beszel-agent:alpine | — (host network, unix-socket listener) | — | **Also does S.M.A.R.T. (replaced Scrutiny)**: the 4 SATA drives are passed in by `/dev/disk/by-id/wwn-…` with `SYS_RAWIO`; failures alert via ntfy `nova-hardware` (see patterns.md → Alert Channels). Connects to the hub over WebSocket at `127.0.0.1:8091` (bypasses Authelia). Reads Docker via `socket-proxy` (`DOCKER_HOST=tcp://127.0.0.1:2375`). Needs `BESZEL_AGENT_KEY` + `BESZEL_AGENT_TOKEN` from the hub UI; restart-loops until set. Volume `beszel_agent_data` |
 | volume-sharer | gdiepen/volume-sharer | 139, 445 (host) | — | Samba share of Docker volumes |
-| wud | getwud/wud | 3003→3000 | wud.NOVA_DOMAIN | Watch Update Docker; notify-only (Discord). Manual deploys via Dockge / Arcane / `nova.sh update` |
-| scrutiny | ghcr.io/analogj/scrutiny:master-omnibus | 8082→8080 | scrutiny.NOVA_DOMAIN | S.M.A.R.T. hard drive health monitoring; needs SYS_RAWIO + device passthrough |
+| wud | getwud/wud:8.4.0 (pinned; 9.x needs its own auth) | 3003→3000 | wud.NOVA_DOMAIN | Auto-updates app containers at 04:00 (docker trigger); infra/auth/DNS/home/DBs are notify-only (Discord) |
 | socket-proxy-sablier | tecnativa/docker-socket-proxy | — | — | Scoped write-allowlist socket proxy for Sablier only. `CONTAINERS=1,POST=1,INFO=1,VERSION=1,EVENTS=1`; no IMAGES/NETWORKS/VOLUMES/EXEC/BUILD/SYSTEM/SECRETS. Reachable only on `sablier_internal` (internal-only bridge, no egress). |
 | sablier | sablierapp/sablier:1.15.0 | 10000 (internal only) | — | On-demand container controller: stops idle containers, wakes them on the next HTTP request via a Traefik plugin. Target services opt in with `sablier.enable=true` + `sablier.group=<service>` labels plus a matching per-service `sablier-<service>@file` middleware (one per on-demand service for independent lifecycles). See `context/patterns.md` for the pattern. Plugin version pinned in traefik's static args (`v1.3.0`) and daemon image tag must stay compatible. |
 | runners-socket-proxy | tecnativa/docker-socket-proxy | — | — | Write-allowlist socket proxy for self-hosted runners (POST=1, EXEC=0, BUILD=0, SECRETS=0, SYSTEM=0); reachable only on `runners_net` |
@@ -44,19 +45,56 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 | runner-nova-config | myoung34/github-runner (pinned digest) | — | — | Ephemeral self-hosted runner for `nova-firefly/nova-config`; labels `nova,nova-config`; jobs launch via `runners-socket-proxy` |
 | runner-movienight | myoung34/github-runner (pinned digest) | — | — | Ephemeral runner for `nova-firefly/movienight`; serves both prod and test via labels `nova,movienight,movienight-test` (one runner per repo, not per environment) |
 
-**External volumes:** `traefik_acme`, `samba_config`, `arcane_data`, `scrutiny_data`, `dockge_data`
-
-**Config files (bind-mounted):** `../scrutiny/scrutiny.yaml` (root-level `scrutiny/` dir; path is `..` from the infra stack dir)
+**External volumes:** `traefik_acme`, `samba_config`, `arcane_data`, `dockge_data`, `beszel_data`, `beszel_agent_data`, `wud_store`
 
 **External networks:** `traefik_default` (shared)
 
 **Compose-managed networks:** `runners_net` (bridge, not internal — carries runner ↔ proxy traffic and gives runners outbound internet for GitHub long-poll), `sablier_internal` (bridge, `internal: true` — sablier ↔ socket-proxy-sablier only, no egress)
 
-**Compose-managed volumes:** `runner_nova_config_state`, `runner_movienight_state`, `runner_todoassist_state` — per-runner registration state so ephemeral runners don't re-register on every restart
+**Compose-managed volumes:** `runner_nova_config_state`, `runner_movienight_state` — per-runner registration state so ephemeral runners don't re-register on every restart
 
-**Required env:** `GH_PAT` for the three runner containers (fine-grained PAT scoped to all three runner repos with `Administration: write`). See `context/runners.md` for setup, digest pinning, rotation, and troubleshooting.
+**Required env:** `GH_PAT` for the two runner containers (fine-grained PAT scoped to both runner repos with `Administration: write`). See `context/runners.md` for setup, digest pinning, rotation, and troubleshooting.
 
-**WUD mode:** notify-only (Discord). Manual deploys via Arcane UI or `nova.sh update`. Runner images are explicitly `wud.watch: "false"` — they are digest-pinned and updated only via deliberate PRs.
+**WUD mode:** auto-update for app containers on floating tags (`docker.local` trigger, 04:00 daily); notify-only (Discord) for infra, auth, DNS, the home stack, databases, immich server/ML and pinned versions. See `context/patterns.md` "WUD Labels". Runner images are explicitly `wud.watch: "false"` — they are digest-pinned and updated only via deliberate PRs.
+
+---
+
+## dns stack (`dns/compose.yaml`)
+
+| Service | Image | Port(s) | Route | Notes |
+|---|---|---|---|---|
+| adguard | adguard/adguardhome:latest | 53 (tcp+udp), 3001 (web UI), 853 (DoT, LAN only) — `network_mode: host` | dns.NOVA_DOMAIN | Local DNS resolver; exists specifically to make `*.NOVA_DOMAIN` resolve to nova's LAN IP for devices on the LAN (DNS rewrite, not a Traefik route) |
+| certs-dumper | ldez/traefik-certs-dumper:latest | — (`network_mode: none`) | — | Copies Traefik's wildcard cert out of `acme.json` (read-only) into `adguard_certs` for AdGuard's DNS-over-TLS; see "Encrypted DNS" below |
+
+Split into its own stack (not folded into `infra`) because its blast radius is different — taking it down affects LAN-wide DNS resolution for every device, not just the reverse-proxy/dashboard stack. Router DHCP hands out nova's LAN IP as primary DNS with the router itself (`192.168.0.1`) as secondary, so an outage here degrades gracefully instead of breaking LAN-wide DNS — see the fallback/failover note below.
+
+**`network_mode: host`, not `traefik_default`:** publishing host port 53 from a container on a Docker bridge network collides with Docker's own embedded DNS, which already binds port 53 on every bridge network's gateway IP — confirmed by ruling out everything else first (stale container, stale iptables/nft/ip6tables nat rules, portallocator state via a full `dockerd` restart, orphaned `docker-proxy` processes — all clean, yet the bind still failed identically every time). Same reason `plex`/`ha`/`ma`/`glances` run host-networked: routed manually via `dynamic.yaml` (`dns` router → `adguard-local` service → `http://host.docker.internal:3001`) instead of `traefik.*` labels, though `homepage.*` labels still work fine on a host-network container.
+
+**`command:` note:** the image's entrypoint execs the binary directly (no wrapper script appending args to a default CMD), so `command:` in compose fully *replaces* the image's default args rather than layering on top. The `command:` here must always include `--work-dir /opt/adguardhome/work --config /opt/adguardhome/conf/AdGuardHome.yaml` alongside `--web-addr` — omitting the first two silently drops config persistence (AdGuardHome falls back to internal default paths instead of the mounted volumes, so every restart looks like a fresh install and any DNS rewrites configured through the wizard vanish on the next restart). Learned this the hard way; don't trim this list down to "just the flag you need."
+
+**Bootstrap:** `docker volume create adguard_work && docker volume create adguard_conf` before first `nova.sh up dns` (external volumes, not auto-created). First boot has no `AdGuardHome.yaml` yet, so the setup wizard listens on port 3001 directly on the host — reach it at `http://<nova's LAN IP>:3001` once to complete setup (admin password, confirm web UI stays on 3001 / DNS on 53 to match `dynamic.yaml`'s `adguard-local` service). **On Ubuntu, this will fail with `listen udp 0.0.0.0:53: bind: address already in use`** even though `ss`/`lsof` show nothing but `systemd-resolved` on loopback (`127.0.0.53`/`127.0.0.54`) — its stub listener still blocks AdGuard's wildcard bind. Fix (disables just the stub listener, not `systemd-resolved` itself): see [AdGuard's FAQ](https://adguard-dns.io/kb/adguard-home/faq/#bindinuse) — `/etc/systemd/resolved.conf.d/adguardhome.conf` with `DNSStubListener=no` + `DNS=127.0.0.1`, re-point `/etc/resolv.conf` at `/run/systemd/resolve/resolv.conf`, `systemctl reload-or-restart systemd-resolved`.
+
+Then add DNS rewrites for `NOVA_DOMAIN` and `*.NOVA_DOMAIN` → nova's LAN IP (Filters → DNS rewrites). This lets LAN clients resolve the exact same hostnames used remotely straight to nova's LAN IP — they hit the same Traefik routers, same TLS certs, same Authelia login as everyone else. No separate local dashboard or LAN-only hostnames needed.
+
+**Why this exists:** the LAN's actual router is the Quantum Fiber **Q1000K** — confirmed via `ip route show default` + a traceroute showing a public IP at hop 2, meaning the Q1000K itself holds the public WAN IP and does all NAT/DHCP (an earlier "Lumen C4000" reference turned out to be a mix-up; no such device is in the active path — there's a separate **W1700K**, but that's just a WiFi 7 access point, not a router). The Q1000K has no confirmed NAT loopback/hairpin NAT support, and its **DNS Host Mapping** field (Advanced Setup → LAN Settings) caps hostnames at 20 characters — confirmed by directly testing it — too short for any real `*.NOVA_DOMAIN` name. So LAN clients can't reach `*.NOVA_DOMAIN` directly without this.
+
+**Browser gotcha:** Chromium-based browsers (confirmed on Vivaldi) can have "Secure DNS" (DNS-over-HTTPS) enabled, which resolves hostnames via the browser's own encrypted DNS straight to a cloud provider — bypassing AdGuard and the OS resolver entirely, so the rewrite never applies and you get the same hairpin-NAT-style timeout as before. Turn it off (or set it to follow the OS/current network resolver) in the browser's privacy settings if `*.NOVA_DOMAIN` doesn't resolve locally despite DNS being configured correctly.
+
+**Before pointing the router's DHCP DNS setting here:** test by manually setting one device's DNS server to nova's LAN IP first (confirm both external sites and `*.NOVA_DOMAIN` resolve correctly, and that DNS still works if the `adguard` container is briefly stopped — proving the fallback actually kicks in). Once confirmed, on the Q1000K admin UI (`192.168.0.1` or `http://modem`): **Advanced Setup → LAN Settings → DHCP Settings → DHCP DNS Type: Custom Servers**, Primary DNS = nova's LAN IP, Secondary DNS = `192.168.0.1` (the router itself — **not** a public resolver like `1.1.1.1`; see "Encrypted DNS" below for why Android needs the secondary to lack DoT). The secondary matters: if the `dns` stack or host goes down, clients fail over to it instead of losing all DNS resolution LAN-wide.
+
+**Encrypted DNS (DNS-over-TLS on port 853, LAN only).** Why this matters for Android (verified in AOSP `DnsResolver`, `res_send.cpp` / `DnsTlsDispatcher.cpp`): with Private DNS on **Automatic** (the default), Android probes *every* DHCP-provided DNS server on port 853, and once any of them answers it sends **all** queries over DoT to the validated ones only, falling back to plain DNS only if none work. `1.1.1.1` (the router's secondary) supports DoT and AdGuard didn't, so the phone was sending everything to Cloudflare at home and getting the WAN IP for `*.NOVA_DOMAIN` (the ntfy failures). Adding DoT to AdGuard alone does **not** fix that: validated servers are kept in a map sorted by IP address (`AddressComparator` in `DnsTlsServer.cpp`), not DHCP order, so `1.1.1.1` always sorts ahead of `192.168.0.x` and wins. Confirmed in the query log: the phone passed DoT validation against AdGuard (`*-dnsotls-ds.metric.gstatic.com` probes) but none of its real queries arrived. **The secondary DNS must be a server without DoT** — the router itself (`192.168.0.1`, answers plain DNS, 853 closed). Then AdGuard is the only DoT server, so Android sends everything to it encrypted; if nova is down, opportunistic mode falls back to plain DNS and the router answers. Automatic mode does **not** check the certificate (`DnsTlsSocket.cpp` only verifies when a hostname is set), so the real cert is for correctness/strict-mode clients, not required by Android. **Do not** set Private DNS to a hostname like `dns.NOVA_DOMAIN`: that pins the phone to one server everywhere, needing 853 open to the internet, and means no DNS at all whenever nova/AdGuard is down. **Don't port-forward 853** on the router.
+
+- **Cert:** the `certs-dumper` sidecar (`ldez/traefik-certs-dumper`, `file --version v3 --domain-subdir --clean=false --watch`) reads Traefik's `acme.json` read-only from the `traefik_acme` volume and writes PEM files to the `adguard_certs` volume as `<NOVA_DOMAIN>/certificate.crt` + `privatekey.key` (the cert covers `NOVA_DOMAIN` + `*.NOVA_DOMAIN`). One cert to maintain — Traefik's DNS-01 renewals flow through automatically. AdGuard mounts the volume read-only at `/opt/adguardhome/certs`. `--clean=false` matters: the default empties the folder before each dump, and if AdGuard loads during that gap it finds no cert, disables encryption and *saves* `enabled: false` to its config (`aghtls/defaultmanager.go`).
+- **AdGuard config** lives in `AdGuardHome.yaml` (in the `adguard_conf` volume, not this repo). `tls:` block: `enabled: true`, `server_name: dns.<NOVA_DOMAIN>`, **`port_https: 0`** (host networking — the default 443 would take Traefik's port and break every site), `port_dns_over_tls: 853`, `certificate_path: /opt/adguardhome/certs/<NOVA_DOMAIN>/certificate.crt`, `private_key_path: /opt/adguardhome/certs/<NOVA_DOMAIN>/privatekey.key`. `port_dns_over_quic: 853` (UDP) can stay. `force_https` stays `false` (web UI is behind Traefik).
+- **Renewal:** nothing to do. Traefik renews, `certs-dumper` rewrites the files, and AdGuard (v0.107.72+, issue #3962) notices the change and reloads them itself — no restart, no host timer.
+- **Client IPs preserved:** DoT clients connect straight to AdGuard on 853 (not through Traefik), so per-client query logs still show each device's real LAN IP.
+- **Setup (host, once):**
+  1. `docker volume create adguard_certs && ./nova.sh up dns` — starts `certs-dumper`; confirm `sudo ls /var/lib/docker/volumes/adguard_certs/_data/*/` shows `certificate.crt privatekey.key`.
+  2. `docker stop adguard`, edit `/var/lib/docker/volumes/adguard_conf/_data/AdGuardHome.yaml`'s `tls:` block as above (set `port_https: 0` **before/with** `enabled: true`), then `./nova.sh up dns`.
+  3. Verify from the LAN: `openssl s_client -connect <nova LAN IP>:853 -servername dns.<NOVA_DOMAIN> </dev/null 2>/dev/null | grep -E 'subject|Verify return'` and `curl -sI https://home.<NOVA_DOMAIN>` (Traefik still owns 443). On the phone, leave Private DNS on Automatic; AdGuard's query log should show its queries with protocol **DoT**.
+- **Router secondary DNS:** must be `192.168.0.1` (the router's own resolver), **not** a public resolver — every major public one (Cloudflare, Google, Quad9) speaks DoT and would win for Android as above. Non-Android devices can still occasionally use the secondary and get the WAN IP for `*.NOVA_DOMAIN`; the only fix for that is no secondary at all, at the cost of LAN-wide DNS going down whenever nova does.
+
+**Blocklist:** just **OISD Big** (`https://big.oisd.nl`, also in AdGuard's built-in Filters → DNS blocklists picker). Chosen specifically because it prioritizes zero false positives over maximum coverage — maintainers actively remove entries that break real sites/apps — unlike HaGeZi's more aggressive Pro++/Ultimate tiers, which trade that safety for more tracker coverage. Deliberately not stacking OISD with StevenBlack's hosts list or similar; they overlap heavily and add maintenance overhead without real coverage gain. If something ever does break (a streaming app, a TV's casting feature), AdGuard's Query Log shows exactly which domain got blocked — allowlist it there rather than pre-guessing breakage with a more conservative list upfront.
 
 ---
 
@@ -76,6 +114,8 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 - `./users_database.yml` (i.e. `authelia/users_database.yml`) — User accounts (writable — Authelia updates on password change)
 
 **Middleware reference:** `authelia@file` — defined in `traefik/dynamic.yaml`; add to any router with: `traefik.http.routers.<name>.middlewares: "authelia@file"`
+
+**Path bypasses (`access_control.rules` in `configuration.yml`):** `bazarr` `^/api` — key-authenticated API reachable by scripts; UI stays behind 2FA. Add other `*arr` APIs the same way if needed.
 
 **Services excluded from Authelia protection:**
 - `plex` — native Plex app uses token auth; redirect breaks all clients
@@ -119,8 +159,8 @@ docker volume create authelia_data && docker volume create authelia_redis
 | plex | ghcr.io/linuxserver/plex | 32400 | plex.NOVA_DOMAIN | Media server; NVIDIA GPU passthrough |
 | radarr | ghcr.io/linuxserver/radarr | 7878 | radarr.NOVA_DOMAIN | Movie management; on `media` network |
 | sonarr | ghcr.io/linuxserver/sonarr | 8989 | sonarr.NOVA_DOMAIN | TV show management; on `media` network |
-| bazarr | lscr.io/linuxserver/bazarr | 6767 | bazarr.NOVA_DOMAIN | Subtitle management |
-| prowlarr | lscr.io/linuxserver/prowlarr | 9696 | prowlarr.NOVA_DOMAIN | Indexer aggregator; on `media` network |
+| bazarr | ghcr.io/linuxserver/bazarr | 6767 | bazarr.NOVA_DOMAIN | Subtitle management |
+| prowlarr | ghcr.io/linuxserver/prowlarr | 9696 | prowlarr.NOVA_DOMAIN | Indexer aggregator; on `media` network |
 | tautulli | ghcr.io/tautulli/tautulli | 8181 | tautulli.NOVA_DOMAIN | Plex stats/monitoring |
 | seerr | ghcr.io/seerr-team/seerr | 5055 | seerr.NOVA_DOMAIN | Media request management |
 | homescreen-hero | trentferguson/homescreen-hero | 8000 | homescreen-hero.NOVA_DOMAIN | Plex dashboard: collection rotation, Tautulli/Seerr widgets, watch history tools. **On-demand via Sablier** (group `tools`, 60m idle); no Authelia because the app has its own JWT login — probe-wake risk mitigated by `ignoreUserAgent`. Revert if kiosk/bot traffic keeps it warm. |
@@ -128,9 +168,10 @@ docker volume create authelia_data && docker volume create authelia_redis
 | kometa-quickstart | kometateam/quickstart:develop | 7171 | kometa-quickstart.NOVA_DOMAIN | Web UI config wizard for Kometa; shares `../kometa/` bind-mount to write config.yml |
 | internal-webhook | local build (`../internal-webhook/`) | 9000 (internal only) | — | Internal webhook server for container-to-container triggers; only reachable from `internal_webhook` internal Docker network; currently handles `/kometa/trigger` |
 | gluetun | qmcgaw/gluetun | 8090 | qbittorrent.NOVA_DOMAIN | Mullvad WireGuard VPN gateway; Traefik routes qBittorrent through it |
-| qbittorrent | lscr.io/linuxserver/qbittorrent | (via gluetun) 8090 | qbittorrent.NOVA_DOMAIN | Torrent client; `network_mode: service:gluetun`; WebUI on 8090 (WEBUI_PORT=8090) |
+| qbittorrent | ghcr.io/linuxserver/qbittorrent | (via gluetun) 8090 | qbittorrent.NOVA_DOMAIN | Torrent client; `network_mode: service:gluetun`; WebUI on 8090 (WEBUI_PORT=8090) |
+| metube | ghcr.io/alexta69/metube | 8081 (no host port) | metube.NOVA_DOMAIN | yt-dlp web UI behind Authelia, for films free on YouTube. Saves to `/srv/downloads/metube`, which Radarr sees as `/metube` for Manual Import. YouTube "Free with ads" titles are DRM-locked and won't download |
 | decluttarr | ghcr.io/manimatter/decluttarr | — | — | Auto-cleans stalled / failed / slow downloads from *arr queues; config in `../decluttarr/config.yaml` (root-level dir); no UI |
-| recyclarr | ghcr.io/recyclarr/recyclarr | — | — | Syncs TRaSH Guides quality profiles + custom formats to Sonarr & Radarr; config in `../recyclarr/recyclarr.yml`; cron via `CRON_SCHEDULE` (default 04:00 daily); no UI |
+| recyclarr | ghcr.io/recyclarr/recyclarr:8 (no `:latest` upstream) | — | — | Syncs TRaSH Guides quality profiles + custom formats to Sonarr & Radarr; config in `../recyclarr/recyclarr.yml`; cron via `CRON_SCHEDULE` (default 04:00 daily); no UI |
 
 **Key:** qbittorrent runs inside gluetun's network namespace (`network_mode: service:gluetun`). Traefik labels are on gluetun, not the sidecar.
 
@@ -138,13 +179,15 @@ docker volume create authelia_data && docker volume create authelia_redis
 
 Four physical disks, four separate filesystems:
 
-| Host mount | Device | Medium | Size | Holds |
+| Host mount | Disk (stable ID) | Medium | Size | Holds |
 |---|---|---|---|---|
-| `/` | `ubuntu--vg-ubuntu--lv` on sda3 | SSD 480G | 200 GiB | all Docker named volumes (arr SQLite, Immich, Postgres) |
-| `/srv/downloads` | `ubuntu--vg-downloads--lv` on sda3 | SSD 480G | ~245 GiB | qBittorrent `/downloads` |
-| `/data1` | sdc | HDD | 1.8T | `/plex_tv_1`, `/plex_movies_1`, plex config |
-| `/data2` | sdb | HDD | 931G | `/plex_tv_2`, `/plex_movies_2` |
-| `/data3` | sdd | HDD | 9.1T | `/plex_tv_3`, `/plex_movies_3` |
+| `/` | `ubuntu--vg-ubuntu--lv` on the SSD (SanDisk Ultra II 480GB, `wwn-0x5001b44f2a9cf9fc`) | SSD 480G | 200 GiB | all Docker named volumes (arr SQLite, Immich, Postgres) |
+| `/srv/downloads` | `ubuntu--vg-downloads--lv` on the same SSD | SSD 480G | ~245 GiB | qBittorrent `/downloads`; MeTube (`metube/` subdir) |
+| `/data1` | WD2003FZEX, `wwn-0x50014ee6064fe1a7`, UUID `791f264b-…` | HDD | 1.8T | `/plex_tv_1`, `/plex_movies_1`, plex config |
+| `/data2` | WD10EZEX, `wwn-0x50014ee2101ae7a2`, UUID `95b71e16-…` | HDD | 931G | `/plex_tv_2`, `/plex_movies_2` |
+| `/data3` | WD101EFBX, `wwn-0x5000cca0b0dfa69c`, UUID `1d2d4241-…` | HDD | 9.1T | `/plex_tv_3`, `/plex_movies_3` |
+
+**Never identify disks by `sdX`.** Kernel names reshuffled after the Oct 2026 motherboard swap (as of Dec 2026: SSD=sdb, data1=sda, data2=sdd, data3=sdc) and can change again. Mount by UUID; pass drives to containers by `/dev/disk/by-id/wwn-…`.
 
 **Media paths:** `/data1`, `/data2`, `/data3` — mounted directly (not volumes) for media libraries
 
@@ -165,6 +208,22 @@ oversight. Budget for the transient second copy during import.
 five mounts, warns via ntfy at 85% and pauses qBittorrent at 92%. Install with
 `sudo ./host-scripts/install-disk-space-guard.sh`.
 
+**GPU access gets silently revoked (cgroup v2 + systemd):** Plex's NVENC transcoding can run
+fine for days, then fail mid-session with `CUDA_ERROR_NOT_PERMITTED` / `CUDA_ERROR_NO_DEVICE`
+(no Xid logged — the GPU itself is fine). Root cause: on cgroup v2 with the systemd cgroup
+driver, nvidia-container-cli grants GPU access via a dynamic cgroup device rule added outside
+systemd's own bookkeeping; any unrelated udev event can make systemd-udevd reapply its device
+cgroup eBPF program host-wide and silently wipe that rule for already-running containers.
+`nvidia-persistenced` being enabled does **not** fix this — confirmed it was already running
+continuously and the failure still occurred. The Dec 1 2026 attempt
+(`host-scripts/fix-nvidia-cgroup-revocation.sh`, `no-cgroups = true`) also did **not** hold:
+the failure came back on Dec 10, hitting both plex and `immich_pet_tagger`. Current fix: both
+services list `/dev/nvidiactl`, `/dev/nvidia0` and `/dev/nvidia-uvm` under `devices:` as well as
+the `deploy` GPU reservation. Docker then records them in the container's systemd scope,
+so they survive the udev reapply (NVIDIA's documented workaround). Immediate recovery is still a
+**recreate**, not a restart: `./nova.sh recreate media plex`. Triage: grep `/mnt/plex-logs` for
+`cuInit` (a plain `ERROR` grep can miss it).
+
 **External volumes:** `bazarr_config`, `gluetun_data`, `homescreen_hero_data`, `overseerr_config` (aliased as `seerr_config`), `prowlarr_config`, `qbittorrent_config`, `radarr_config`, `sonarr_config`, `tautulli_config`
 
 **Required env:** `PUID`, `PGID`, `TZ`, `PLEX_CLAIM_TOKEN`, `PLEX_TOKEN`, `MULLVAD_WIREGUARD_PRIVATE_KEY`, `MULLVAD_WIREGUARD_ADDRESSES`, `QBITTORRENT_USER`, `QBITTORRENT_PASS`, `RADARR_API_KEY`, `SONARR_API_KEY`, `RADARR_ROOT_FOLDER`, `RADARR_QUALITY_PROFILE`, `TAUTULLI_API_KEY`, `SEERR_API_KEY`, `HSH_AUTH_PASSWORD`, `HSH_AUTH_SECRET_KEY`
@@ -177,15 +236,16 @@ five mounts, warns via ntfy at 85% and pauses qBittorrent at 92%. Install with
 
 | Service | Image | Notes |
 |---------|-------|-------|
-| immich-server | ghcr.io/immich-app/immich-server | Main app |
+| immich-server | ghcr.io/immich-app/immich-server | Main app. NVIDIA GPU (GTX 970) for NVENC transcoding, device nodes pinned like plex (see the GPU revocation note under media). Admin → Video Transcoding → Hardware Acceleration = NVENC; leave **hardware decoding off** (Maxwell can't decode HEVC, so the CPU decodes and NVENC encodes H.264). |
 | immich-machine-learning | ghcr.io/immich-app/immich-machine-learning | ML inference |
 | immich-postgres | tensorchord/pgvecto-rs | PostgreSQL with vector extension |
 | immich-redis | redis | Cache |
 | immich-power-tools | ghcr.io/immich-power-tools/immich-power-tools | Library organizer UI — face merge, album suggestions, analytics; at `immich-power-tools.NOVA_DOMAIN`. **On-demand via Sablier** (group `tools`, 60m idle). Now gated by Authelia (previously exposed) — Sablier needs an auth layer in front so probes don't wake it. |
+| immich-pet-tagger | ghcr.io/tedornitier/immich-pet-tagger:cuda-legacy | Tags pets as people in Immich (YOLO + CLIP, hourly poll of new photos); UI at `immich-pet-tagger.NOVA_DOMAIN`, gated by Authelia. **Always-on** (no Sablier — the poller must run). NVIDIA GPU (GTX 970) via the `cuda-legacy` tag (Maxwell support); CPU limited to 2 cores so backfills don't starve Plex. Models (~360 MB) download to its data volume on first scan. |
 
-**External volumes:** `immich_power_tools_data`
+**External volumes:** `immich_power_tools_data`, `immich_pet_tagger_data`
 
-**Required env:** `IMMICH_DB_PASSWORD`, `UPLOAD_LOCATION`, `DB_DATA_LOCATION`, `DB_USERNAME`, `DB_DATABASE_NAME`, `IMMICH_POWER_TOOLS_API_KEY`
+**Required env:** `IMMICH_DB_PASSWORD`, `UPLOAD_LOCATION`, `DB_DATA_LOCATION`, `DB_USERNAME`, `DB_DATABASE_NAME`, `IMMICH_POWER_TOOLS_API_KEY`, `IMMICH_PET_TAGGER_API_KEY`
 
 ---
 
@@ -220,7 +280,7 @@ five mounts, warns via ntfy at 85% and pauses qBittorrent at 92%. Install with
 
 **Routing:** Traefik routes `/graphql` to backend, everything else to frontend — both on `movienight.NOVA_DOMAIN`
 
-**Image:** Both images are built by CI in [`nova-firefly/movienight`](https://github.com/nova-firefly/movienight) on push to `master` and published to GHCR. Deploy runs on `runner-movienight` (self-hosted, see `context/patterns.md § CI Deploy via Self-Hosted Runner`) and does `docker compose pull && up -d` against `movienight/compose.yaml`, gated on all three services reporting `running`. `deploy-test.yml` uses the same runner via the shared `movienight-test` label to deploy PR branches to `movienight-test`. WUD watches the digest of `:latest` and notifies on Discord (redundant with the runner deploy but kept as a drift alarm); redeploy manually with `./nova.sh update movienight`.
+**Image:** Both images are built by CI in [`nova-firefly/movienight`](https://github.com/nova-firefly/movienight) on push to `master` and published to GHCR. Deploy runs on `runner-movienight` (self-hosted, see `context/patterns.md § CI Deploy via Self-Hosted Runner`) and does `docker compose pull && up -d` against `movienight/compose.yaml`, gated on all three services reporting `running`. `deploy-test.yml` uses the same runner via the shared `movienight-test` label to deploy PR branches to `movienight-test`. WUD does not watch these images (private GHCR packages return 401 to WUD, and the runner deploy makes it redundant); redeploy manually with `./nova.sh update movienight`.
 
 **Required env:** `MOVIENIGHT_DB_PASSWORD`
 
@@ -344,13 +404,12 @@ detached on the host, since it kills the calling session.
 | actual | actualbudget/actual-server | 5006 | actual.NOVA_DOMAIN | Personal budgeting. **Always-on** (Sablier removed) — the `actual-mcp` connector reaches it directly at `http://actual:5006`, which bypasses Sablier, so it must stay up. Behind Authelia on the browser route. |
 | actual-mcp | sstefanov/actual-mcp:v1.12.0 | 3000 (no host port) | actual-mcp.NOVA_DOMAIN | Actual Budget MCP (SSE) — remote Claude connector. **Public, no Authelia** (Claude calls from Anthropic's cloud); bearer-token auth (`--enable-bearer`) + `actual-mcp-sse@file` rate limit. Reaches `actual` over `traefik_default`; downloads a local budget copy to `/data`. Runbook + security posture: `context/actual-mcp.md`. |
 | stirling-pdf | stirlingtools/stirling-pdf | 8080 | stirling-pdf.NOVA_DOMAIN | PDF manipulation tool. **On-demand via Sablier** (group `tools`, 60m idle); JVM cold start — `start_period` bumped to 60s so wake doesn't briefly flip to unhealthy. |
-| vikunja | vikunja/vikunja | 3456 | vikunja.NOVA_DOMAIN | Task management. **On-demand via Sablier** (group `tools`, 60m idle). Assumes browser-only usage; if CalDAV subscribers or the mobile app poll the host, they'll keep it warm — revert this service and remove sablier labels. |
 | uptime-kuma | louislam/uptime-kuma | 3002→3001 | status.NOVA_DOMAIN | Service uptime monitoring and alerting |
 | ntfy | binwiederhier/ntfy | 80 | ntfy.NOVA_DOMAIN | Push notification server; no Authelia — must be reachable by webhooks. Also used by nova.sh to notify on up/down/update/recreate/restart (topic: `$NTFY_TOPIC`) |
 | snapotter | ghcr.io/snapotter-hq/snapotter | 1349 | snapotter.NOVA_DOMAIN | Self-hosted image manipulation (50+ tools, local AI). Behind Authelia; internal auth also on with default `admin`/`admin` (change on first login). `/tmp/workspace` is a compose-managed volume — auto-cleaned by the app. **On-demand via Sablier** (group `tools`, 60m idle; see patterns.md). Cold-start ~60s. |
 | shell | local build (`../shell/`) | 7681 | shell.NOVA_DOMAIN | Browser SSH terminal to host. ttyd (alpine) + openssh-client; reaches host sshd via `host.docker.internal:22` (docker bridge gateway). No SSH creds in the image — user types host secret in browser. |
 
-**External volumes:** `stirling_config`, `uptime_kuma_data`, `vikunja_db`, `vikunja_files`, `ntfy_data`, `snapotter_data`
+**External volumes:** `stirling_config`, `uptime_kuma_data`, `ntfy_data`, `snapotter_data`
 
 **Compose-managed volumes:** `actual_data` (named `tools_actual_data` by Docker Compose), `actual_mcp_data` (disposable local budget copy for `actual-mcp`; re-downloads on start), `snapotter_workspace` (ephemeral processing dir; safe to wipe)
 
@@ -385,15 +444,26 @@ Recommended host hardening once `shell` is up (see `.env.example` Shell section 
 
 | Service | Image | Port(s) | URL | Notes |
 |---------|-------|---------|-----|-------|
-| minecraft | itzg/minecraft-server:java25 | 25565 | — | Vanilla Minecraft; data in `minecraft_data` volume |
+| minecraft | itzg/minecraft-server:java25 | 25565/tcp (Java), 19132/udp (Bedrock) | — | Paper 26.3 + Geyser/Floodgate (Bedrock crossplay) + ViaVersion, CoreProtect (rollback), PlaytimeLimiter (daily limits), EasyChatFilter (PG13 chat); whitelist enforced; data in `minecraft_paper_data` volume |
+| minecraft-extensions | curlimages/curl:latest | — | — | One-shot (`restart: "no"`, exits 0): downloads the MCXboxBroadcast Geyser extension into `plugins/Geyser-Spigot/extensions/` before `minecraft` starts. A failed download doesn't block the server. Re-run by `nova.sh heal`; the jar is swapped atomically. |
 
-**External volumes:** `minecraft_data`
+**External volumes:** `minecraft_paper_data`. The old vanilla world (opened on 26.4, so it can't be loaded on 26.3) stays in `minecraft_data`, which is no longer mounted.
 
-**Updates:** WUD watches the image digest and sends Discord notifications; redeploy with `./nova.sh update gaming`.
+**Env:** `MINECRAFT_WHITELIST`, `MINECRAFT_OPS` (comma-separated Java usernames). Bedrock players get a `.` prefix and are whitelisted from the console: `docker attach minecraft` → `fwhitelist add <gamertag>` (detach with Ctrl-P Ctrl-Q).
+
+**Idle mode:** `PAUSE_WHEN_EMPTY_SECONDS=60` stops world ticking when empty (resumes instantly on join, all editions); heap is `INIT_MEMORY=1G`/`MAX_MEMORY=3G` with `-XX:G1PeriodicGCInterval=300000` so idle heap is returned to the host. Full stop + wake-on-connect (lazymc/mc-router) was rejected: Java-only, and it would take the console Friends-tab entry offline.
+
+**Version pin:** `VERSION=26.3` because Paper 26.4 is experimental and Geyser/Floodgate don't start on it yet. Bump only after both support the new version, since a world can't be downgraded once it's been opened on a newer version.
+
+**Consoles (Switch / Switch 2 / Xbox / PS):** MCXboxBroadcast signs a **spare** Microsoft account into Xbox Live and lists the server in its Friends tab. On first start, `docker logs minecraft` shows a microsoft.com/link device code; sign in with the spare account. The auth cache lives in `plugins/Geyser-Spigot/extensions/mcxboxbroadcast/`. Players add the spare account as a friend once, then join from the Friends tab. Console players also need Nintendo Switch Online (Switch) and "Join multiplayer games" + "Cross-network play" allowed on their Microsoft account.
+
+**Remote play:** players outside the LAN need router forwards for TCP 25565 and UDP 19132. MCXboxBroadcast advertises the public IP, so console players on the LAN also rely on the UDP 19132 forward (NAT loopback).
+
+**Updates:** WUD watches the image digest and sends Discord notifications; redeploy with `./nova.sh update gaming`. Geyser/Floodgate download their latest builds on each container start.
 
 **First-run setup:**
 ```bash
-docker volume create minecraft_data
+docker volume create minecraft_paper_data
 ./nova.sh up gaming
 ```
 
@@ -429,34 +499,6 @@ docker volume create minecraft_data
 
 ---
 
-## todoassist stack (`todoassist/compose.yaml`)
-
-**Purpose:** Todoist automation add-ons for a single user / single Todoist account. Runs a small set of modules on a schedule against the Todoist Sync API. v1 ships with one module — **Recurring task hygiene** — which detects recurring tasks that are overdue by more than a configurable grace threshold and either reschedules them to today or reports them to the activity log.
-
-| Service | Image/Build | Port | URL | Notes |
-|---------|-------------|------|-----|-------|
-| todoassist | ghcr.io/nova-firefly/todoassist:latest | 8000 | todoassist.NOVA_DOMAIN | FastAPI; SQLite state at `/data/state.db`; protected by Authelia |
-
-**Image:** Built by CI in [`nova-firefly/todoassist`](https://github.com/nova-firefly/todoassist) (`.github/workflows/build.yml`) on every push to `main`. Tags: `:latest` and `:sha-<short>`. WUD watches the digest and notifies on Discord; redeploy with `./nova.sh update todoassist`.
-
-**External volumes:** `todoassist_data` (SQLite + persistent state — encrypted Todoist token, module config, activity log)
-
-**Required env:** `TODOASSIST_ENCRYPTION_KEY` (Fernet key used to encrypt the Todoist API token at rest). Optional: `TODOASSIST_LOG_LEVEL`.
-
-**Auth model:** Authelia (forwardAuth via `authelia@file`). No inbound webhooks in v1 — the Recurring task hygiene module runs on an internal scheduler only.
-
-**Security hardening:** runs as non-root, read-only rootfs, `cap_drop: ALL`, `no-new-privileges`, `/tmp` tmpfs. Only `/data` is writable.
-
-**Bootstrap (one-time, after `nova.sh up todoassist`):**
-1. Generate `TODOASSIST_ENCRYPTION_KEY` (see `.env.example`) and add to root `.env`.
-2. Visit `https://todoassist.${NOVA_DOMAIN}/`, authenticate via Authelia.
-3. Settings → paste Todoist API token (from Todoist → Settings → Integrations → Developer → API token) and **Test connection**.
-4. Modules → **Recurring task hygiene** → set grace-days threshold, choose action (`reschedule` or `report`), enable **dry-run**, click **Run now**, review the activity log, then flip dry-run off and enable the schedule.
-
-**Recovery:** if the Todoist token is revoked, re-do step 3. Losing `TODOASSIST_ENCRYPTION_KEY` means the stored token can no longer be decrypted — re-enter it via the UI. To wipe state, remove the `todoassist_data` volume.
-
----
-
 ## Shared Infrastructure
 
 ### Networks (pre-created externally)
@@ -474,7 +516,10 @@ Routes for host-mode services that Docker provider can't discover, plus global m
 - `ha.NOVA_DOMAIN` → `host.docker.internal:8123` (Home Assistant)
 - `ma.NOVA_DOMAIN` → `host.docker.internal:8095` (Music Assistant)
 - `glances.NOVA_DOMAIN` → `host.docker.internal:61208` (Glances) — protected by `authelia@file`
+- `dns.NOVA_DOMAIN` → `host.docker.internal:3001` (AdGuard Home, `adguard-local` service) — protected by `authelia@file`; host-networked for the port-53/embedded-DNS reason in the `dns` stack section above
 - `authelia` middleware — forwardAuth to `http://authelia:9091/api/authz/forward-auth`
-- Per-service `sablier-<service>` middlewares — one per on-demand container for independent wake/sleep lifecycles: `sablier-stirling-pdf`, `sablier-vikunja`, `sablier-snapotter`, `sablier-immich-power-tools`, `sablier-homescreen-hero`
+- Per-service `sablier-<service>` middlewares — one per on-demand container for independent wake/sleep lifecycles: `sablier-stirling-pdf`, `sablier-snapotter`, `sablier-immich-power-tools`, `sablier-homescreen-hero`
 - `actual-mcp-sse` middleware — rate limit for the public Actual Budget MCP (SSE) route (not behind Authelia; bearer-token auth). See `context/actual-mcp.md`.
 - `sablier-movienight-test` middleware — intentional shared group: frontend + backend wake together (the app is unusable without both)
+
+LAN access to `*.NOVA_DOMAIN` (the Quantum Fiber Q1000K router doesn't support NAT loopback) is handled entirely by the `dns` stack's AdGuard Home DNS rewrites, not by anything in this file — see the `dns` stack section above. LAN clients resolve straight to nova's LAN IP and hit the exact same routers, certs, and Authelia as everyone else; there's no separate local-only dashboard or `.nova`-hostname scaffolding. An earlier iteration of this routed LAN access through plain-HTTP `.nova` hostnames with their own dashboard and no Authelia (Authelia's cookie domain made that structurally impossible to protect) — that's been retired in favor of the DNS-rewrite approach, which covers the same need with one dashboard, one set of URLs, and Authelia intact locally too.

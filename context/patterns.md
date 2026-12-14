@@ -31,10 +31,10 @@ Reference for consistent patterns when editing compose files or adding new servi
       homepage.icon: "my-service.svg"   # or .png; see gethomepage.dev/icons
       homepage.href: "https://my-service.${NOVA_DOMAIN}"
       homepage.description: "Short description"
-      # WUD (notify-only for third-party images; see WUD section below for own-repo auto-update)
+      # WUD: auto-update by default for app containers; see "WUD Labels" below for notify-only cases
       wud.watch: "true"
       wud.watch.digest: "true"          # omit for versioned tags (e.g. postgres:15)
-      wud.trigger.include: "discord.notify"
+      wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
     ports:
@@ -62,20 +62,36 @@ Reference for consistent patterns when editing compose files or adding new servi
 - `wud.watch: "true"` — enable update watching
 - `wud.watch.digest: "true"` — add for floating tags like `latest` (detects digest changes)
 - `wud.watch: "false"` — explicitly disable (e.g. wud itself, volume-sharer)
-- **Trigger policy** — pick based on who owns the image:
-  - Third-party images → `wud.trigger.include: "discord.notify"`. Notify-only; deploy manually
-    via Arcane UI or `nova.sh update`. Keeps a human in the loop for upstream surprises.
-  - Images we publish (`ghcr.io/nova-firefly/*`, `ghcr.io/kjsb25/*`) →
-    `wud.trigger.include: "docker.local,discord.notify"`. Auto-recreates the container via
-    the Docker API when the digest changes, and still posts to Discord. Safe because CI gates
-    when changes ship. Env/bind-mount drift is still your responsibility — recreate uses the
-    existing container's config, not the on-disk compose file.
+- **Trigger policy** — pick based on blast radius:
+  - **Auto-update** → `wud.trigger.include: "docker.local,discord.notify"`. Default for app
+    containers on a floating tag (`:latest`, `:stable`, a major tag such as `:8`). WUD checks
+    at 04:00, **and also when WUD starts and when a watched container is created**, so a
+    `nova.sh up` can trigger updates right away. It pulls the new image and recreates the
+    container via the Docker API, cloning the *running* container's config, so `.env`/bind-mount
+    drift in the compose file can't affect it. That's why this is safe where the old
+    `dockercompose` trigger wasn't (commit f5f901c). There's no rollback: healthchecks + Beszel
+    surface a bad update.
+    - `WUD_TRIGGER_DOCKER_LOCAL_THRESHOLD=minor` blocks semver **major** tag jumps globally.
+      Without it, WUD moved recyclarr `:8` → `:9` and broke it.
+    - Use `ghcr.io/linuxserver/*`, never `lscr.io/linuxserver/*`. WUD 8.4.0's lscr provider
+      needs credentials and passes them to `docker pull`, which ghcr rejects.
+    - **Compose can't see a tag change WUD made.** The docker trigger copies the old container's
+      `com.docker.compose.config-hash` label, so after WUD moves `foo:8` → `foo:9`, `nova.sh up`
+      thinks the container matches the compose file and leaves it on `:9`. Fix with
+      `./nova.sh recreate <stack> <service>`. Prevent it by keeping auto-updated containers on
+      floating tags (digest-only updates). If the tag is semver-like (`:8`, `:1`), add
+      `wud.tag.include: "^8$"` so WUD never switches tags.
+  - **Notify-only** → `wud.trigger.include: "discord.notify"`. For anything whose failure takes
+    down the network, auth or the house, or risks data: traefik, authelia, adguard, sablier,
+    gluetun, the `home` stack, databases, immich server/ML (version-locked trio), backrest,
+    minecraft, and anything pinned to an exact version. Deploy manually via Arcane or
+    `nova.sh update`.
 
 ## CI Deploy via Self-Hosted Runner
 
 Canonical pattern for a repo whose CI needs to redeploy on nova directly (as opposed to
-relying on WUD notify-only, or WUD `docker.local` auto-recreate). Live examples:
-`nova-firefly/movienight` and `nova-firefly/todoassist`. Runner infrastructure setup
+relying on WUD notify-only, or WUD `docker.local` auto-recreate). Live example:
+`nova-firefly/movienight`. Runner infrastructure setup
 is in `context/runners.md`; this section covers the workflow contract only.
 
 Split the workflow across two runners:
@@ -407,3 +423,16 @@ http:
           - url: http://host.docker.internal:PORT
         passHostHeader: true
 ```
+
+## Alert Channels (ntfy)
+
+Self-hosted ntfy (`tools` stack) at `ntfy.${NOVA_DOMAIN}`. Topics:
+
+| Topic | Publisher | Contents |
+|---|---|---|
+| `nova-compose` (`NTFY_TOPIC`) | `nova.sh` | up/down/update/heal/reconcile results |
+| `nova-hardware` | Beszel | every Beszel alert: host down, CPU/memory/disk/temperature thresholds, container health, S.M.A.R.T. drive FAILED |
+
+Discord (`discord.notify`) stays for WUD image-update chatter only.
+
+**Beszel setup (one account, set in the UI, not compose):** Settings → Notifications → `ntfy://ntfy:80/nova-hardware?scheme=http&title=Beszel`. The hub reaches ntfy directly on `traefik_default` (plain HTTP), not through Traefik. That only works because the account is an **admin**: Beszel blocks internal notification hosts for non-admin accounts (`internal/alerts/notification_client.go`). S.M.A.R.T. pass→FAIL notifications are built in (no opt-in) and go to every user the system is shared with (`internal/alerts/alerts_smart.go`); all other alerts are enabled per system in the UI. Declarative provisioning of notifications is upstream issue henrygd/beszel#2527.

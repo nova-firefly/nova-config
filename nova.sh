@@ -21,7 +21,7 @@
 #             A failing stack does not stop the run — the rest are still healed and
 #             the command exits 1 at the end, naming the failures.
 #
-# Stack names: infra, authelia, media, immich, home, backup, gaming, dev, tools, movienight, movienight-test, strava-hevy, todoassist
+# Stack names: infra, authelia, media, immich, home, backup, gaming, dev, tools, movienight, movienight-test, strava-hevy
 # Omit stack name to apply to all stacks.
 #
 # Examples:
@@ -34,7 +34,7 @@
 #   ./nova.sh restart media kometa  # Restart only kometa service in media stack
 #   ./nova.sh update infra          # Pull + restart infra stack
 #   ./nova.sh recreate dev          # Full rebuild and restart dev stack
-#   ./nova.sh recreate infra scrutiny  # Recreate only the scrutiny service in infra
+#   ./nova.sh recreate infra beszel    # Recreate only the beszel service in infra
 #   ./nova.sh health                # Show unhealthy/starting containers
 #   ./nova.sh orphans               # Find and optionally remove containers no longer in config
 #   ./nova.sh reconcile             # Detect + recreate any missing containers across all stacks
@@ -57,7 +57,7 @@ if [[ -n "${NOVA_CONFIG_PATH:-}" && "$(realpath "${NOVA_CONFIG_PATH}")" != "$(pw
   echo "         WUD and nova.sh will reference different compose paths. Fix .env." >&2
 fi
 
-ALL_STACKS=(infra authelia media immich home backup gaming dev tools movienight movienight-test strava-hevy todoassist)
+ALL_STACKS=(infra dns authelia media immich home backup gaming dev tools movienight movienight-test strava-hevy)
 
 # Stacks excluded from reconcile — intentionally transient or CI-only stacks
 RECONCILE_SKIP_STACKS=(movienight-test)
