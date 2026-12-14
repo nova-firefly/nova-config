@@ -1,13 +1,75 @@
-# Gaming Stack - Minecraft Server
+# Gaming Stack - Minecraft Server (Paper + Geyser/Floodgate for Bedrock crossplay)
 # Usage: ./nova.sh up gaming   (or: docker compose -f gaming/compose.yaml up -d)
 #
 # First run:
-#   docker volume create minecraft_data
+#   docker volume create minecraft_paper_data
 #   ./nova.sh up gaming
+#
+# VERSION is pinned to 26.3: Paper 26.4 is still experimental and Geyser/Floodgate
+# don't start on it yet. ViaVersion lets newer Java clients (26.4) join anyway.
+# Only bump VERSION once Paper has a stable build AND Geyser supports it —
+# a world can't be downgraded after it has been opened on a newer version.
+#
+# The previous vanilla world (opened on 26.4) is kept untouched in the
+# `minecraft_data` volume; it is no longer mounted.
+#
+# Whitelist: Java players come from MINECRAFT_WHITELIST in .env. Bedrock players
+# join through Floodgate (names get a "." prefix) and are whitelisted from the console:
+#   docker attach minecraft  ->  fwhitelist add <gamertag>   (detach: Ctrl-P Ctrl-Q)
+#
+# Consoles (Switch/Switch 2/Xbox/PS): MCXboxBroadcast signs a spare Microsoft account
+# into Xbox Live and shows this server in that account's Friends tab. First start
+# prints a microsoft.com/link device code in `docker logs minecraft` — sign in with the
+# SPARE account (never a real one). Players then add that account as a friend once.
+# Needs UDP 19132 forwarded on the router (it advertises the public IP).
 
 name: gaming
 
 services:
+
+  # One-shot: fetches the MCXboxBroadcast Geyser extension, which advertises the
+  # server as a joinable world on a spare Xbox account's friends list so consoles
+  # (Switch, Xbox, PlayStation) can join without DNS tricks. Geyser extensions live in
+  # plugins/Geyser-Spigot/extensions/, which itzg's PLUGINS/MODRINTH_PROJECTS can't
+  # target, hence this step. Exception to the restart convention: it must exit.
+  # `nova.sh heal` re-runs it (up --no-recreate starts stopped containers); the
+  # download is swapped in with an atomic mv, so a running server is unaffected and
+  # picks up the new jar on its next restart.
+  minecraft-extensions:
+    cap_drop:
+      - "ALL"
+    cap_add:
+      - "CHOWN"
+      - "DAC_OVERRIDE"
+    container_name: "minecraft-extensions"
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+    command:
+      - |
+        set -eu
+        dir=/data/plugins/Geyser-Spigot/extensions
+        mkdir -p "$$dir"
+        tmp="$$dir/.MCXboxBroadcastExtension.jar.tmp"
+        # A failed download must not block the server (minecraft depends on this
+        # step succeeding): keep the existing jar, or run without console support.
+        if curl -fsSL --retry 3 -o "$$tmp" \
+          https://github.com/MCXboxBroadcast/Broadcaster/releases/latest/download/MCXboxBroadcastExtension.jar; then
+          mv -f "$$tmp" "$$dir/MCXboxBroadcastExtension.jar"
+        else
+          rm -f "$$tmp"
+          echo "minecraft-extensions: download failed, keeping existing jar (if any)"
+        fi
+        chown -R "${PUID}:${PGID}" /data/plugins
+    image: "curlimages/curl:latest"
+    labels:
+      wud.watch: "false"
+    restart: "no"
+    security_opt:
+      - "no-new-privileges:true"
+    user: "0:0"
+    volumes:
+      - "minecraft_paper_data:/data"
 
   minecraft:
     cap_drop:
@@ -35,12 +97,37 @@ services:
       - "SYS_TTY_CONFIG"
       - "WAKE_ALARM"
     container_name: "minecraft"
+    depends_on:
+      minecraft-extensions:
+        condition: service_completed_successfully
     environment:
       - "EULA=TRUE"
-      - "TYPE=VANILLA"
-      - "VERSION=LATEST"
+      - "TYPE=PAPER"
+      - "VERSION=26.3"
+      # Idle mode: heap starts at 1G and can grow to 3G under load; the periodic G1 GC
+      # (every 5 min) hands unused heap back to the host when nobody is on.
+      - "INIT_MEMORY=1G"
+      - "MAX_MEMORY=3G"
+      - "JVM_XX_OPTS=-XX:G1PeriodicGCInterval=300000"
+      # Stop ticking the world 60s after the last player leaves (CPU ~0 when empty).
+      # The first player to connect resumes it instantly, Java and Bedrock alike.
+      - "PAUSE_WHEN_EMPTY_SECONDS=60"
       - "UID=${PUID}"
       - "GID=${PGID}"
+      - "TZ=${TZ}"
+      - "ENABLE_WHITELIST=true"
+      - "ENFORCE_WHITELIST=true"
+      - "WHITELIST=${MINECRAFT_WHITELIST:-}"
+      - "OPS=${MINECRAFT_OPS:-}"
+      # Geyser + Floodgate: Bedrock (phones/tablets/consoles) crossplay without a Java account
+      - "PLUGINS=https://download.geysermc.org/v2/projects/geyser/versions/latest/builds/latest/downloads/spigot,https://download.geysermc.org/v2/projects/floodgate/versions/latest/builds/latest/downloads/spigot"
+      # Modrinth plugins (resolved for Paper 26.3):
+      #   viaversion             - lets Java clients newer than the server version connect
+      #   coreprotect            - block/container logging + rollback (/co inspect, /co rollback)
+      #   playtimelimiter-mrzapp - daily playtime limits (/playtime set <player> 1h30m)
+      #   easychatfilter         - PG13 chat filter; pinned to its 26.1.2/26.2 build (dbtstqIx)
+      #                            because it has no build tagged 26.3 yet
+      - "MODRINTH_PROJECTS=viaversion,coreprotect,playtimelimiter-mrzapp,easychatfilter:dbtstqIx"
     image: "itzg/minecraft-server:java25"
     labels:
       wud.watch: "true"
@@ -48,13 +135,14 @@ services:
       wud.trigger.include: "discord.notify"
     restart: unless-stopped
     ports:
-      - "25565:25565/tcp"
+      - "25565:25565/tcp"   # Java
+      - "19132:19132/udp"   # Bedrock (Geyser)
     stdin_open: true
     tty: true
     volumes:
-      - "minecraft_data:/data"
+      - "minecraft_paper_data:/data"
 
 volumes:
 
-  minecraft_data:
+  minecraft_paper_data:
     external: true
