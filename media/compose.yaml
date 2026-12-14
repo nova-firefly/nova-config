@@ -55,6 +55,7 @@ services:
       start_period: 30s
     image: "ghcr.io/linuxserver/bazarr:latest"
     labels:
+      kuma.__health: '"Bazarr", "http://bazarr:6767/api/system/ping", "OK"'
       traefik.enable: "true"
       traefik.http.routers.bazarr.rule: "Host(`bazarr.${NOVA_DOMAIN}`)"
       traefik.http.routers.bazarr.entrypoints: "websecure"
@@ -98,6 +99,7 @@ services:
     image: "ghcr.io/seerr-team/seerr:latest"
     init: true
     labels:
+      kuma.__health: '"Seerr", "https://seerr.${NOVA_DOMAIN}/api/v1/status", "version"'
       traefik.enable: "true"
       traefik.http.routers.seerr.rule: "Host(`seerr.${NOVA_DOMAIN}`)"
       traefik.http.routers.seerr.entrypoints: "websecure"
@@ -188,6 +190,7 @@ services:
       start_period: 120s
     image: "ghcr.io/linuxserver/plex:latest"
     labels:
+      kuma.__health: '"Plex", "https://plex.${NOVA_DOMAIN}/identity", "machineIdentifier"'
       # Traefik routing is handled via traefik/dynamic.yaml (host-mode containers
       # are not discoverable by Traefik's Docker provider)
       homepage.group: "Media"
@@ -245,6 +248,7 @@ services:
       start_period: 30s
     image: "ghcr.io/linuxserver/prowlarr:latest"
     labels:
+      kuma.__health: '"Prowlarr", "http://prowlarr:9696/ping", "OK"'
       traefik.enable: "true"
       traefik.http.routers.prowlarr.rule: "Host(`prowlarr.${NOVA_DOMAIN}`)"
       traefik.http.routers.prowlarr.entrypoints: "websecure"
@@ -310,6 +314,7 @@ services:
       start_period: 30s
     image: "ghcr.io/linuxserver/radarr:latest"
     labels:
+      kuma.__health: '"Radarr", "http://radarr:7878/ping", "OK"'
       traefik.enable: "true"
       traefik.http.routers.radarr.rule: "Host(`radarr.${NOVA_DOMAIN}`)"
       traefik.http.routers.radarr.entrypoints: "websecure"
@@ -386,6 +391,7 @@ services:
       start_period: 30s
     image: "ghcr.io/alexta69/metube:latest"
     labels:
+      kuma.__health: '"MeTube", "http://metube:8081/"'
       traefik.enable: "true"
       traefik.http.routers.metube.rule: "Host(`metube.${NOVA_DOMAIN}`)"
       traefik.http.routers.metube.entrypoints: "websecure"
@@ -446,6 +452,7 @@ services:
       start_period: 30s
     image: "ghcr.io/linuxserver/sonarr:latest"
     labels:
+      kuma.__health: '"Sonarr", "http://sonarr:8989/ping", "OK"'
       traefik.enable: "true"
       traefik.http.routers.sonarr.rule: "Host(`sonarr.${NOVA_DOMAIN}`)"
       traefik.http.routers.sonarr.entrypoints: "websecure"
@@ -602,6 +609,7 @@ services:
       start_period: 30s
     image: "ghcr.io/tautulli/tautulli:latest"
     labels:
+      kuma.__health: '"Tautulli", "http://tautulli:8181/status", "success"'
       traefik.enable: "true"
       traefik.http.routers.tautulli.rule: "Host(`tautulli.${NOVA_DOMAIN}`)"
       traefik.http.routers.tautulli.entrypoints: "websecure"
@@ -923,6 +931,8 @@ services:
       start_period: 60s
     image: "ghcr.io/linuxserver/qbittorrent:latest"
     labels:
+      # Reached through gluetun's network namespace, so this also proves gluetun is up.
+      kuma.__health: '"qBittorrent (via gluetun)", "http://gluetun:8090/"'
       homepage.group: "Downloads"
       homepage.name: "qBittorrent"
       homepage.icon: "qbittorrent.svg"

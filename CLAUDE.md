@@ -40,7 +40,7 @@ See `context/docker-access.md` for what Docker commands are allowed from inside 
 
 ### Add a new service to an existing stack
 1. Add service block to `<stack>/compose.yaml` following patterns in `context/patterns.md`
-2. Add Traefik, Homepage, and WUD labels
+2. Add Traefik, Homepage, and WUD labels, plus a `kuma.__health` label if users reach it (see patterns.md "Uptime Kuma Monitors")
 3. Declare any new external volumes at bottom of the file
 4. Add env vars to `.env.example` with stack annotation
 5. Update `context/stacks.md` with the new service

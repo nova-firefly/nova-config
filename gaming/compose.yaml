@@ -130,6 +130,13 @@ services:
       - "MODRINTH_PROJECTS=viaversion,coreprotect,playtimelimiter-mrzapp,easychatfilter:dbtstqIx"
     image: "itzg/minecraft-server:java25"
     labels:
+      # Real Minecraft protocol query (GameDig) against the published port, not just a TCP connect.
+      kuma.stack-gaming.group.name: "Stack: gaming"
+      kuma.minecraft.gamedig.name: "Minecraft"
+      kuma.minecraft.gamedig.game: "minecraft"
+      kuma.minecraft.gamedig.hostname: "host.docker.internal"
+      kuma.minecraft.gamedig.port: "25565"
+      kuma.minecraft.gamedig.parent_name: "stack-gaming"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "discord.notify"

@@ -45,6 +45,7 @@ services:
     cap_drop:
       - "ALL"
     labels:
+      kuma.__health: '"Strava-Hevy sync", "http://strava-hevy:8000/healthz", "true"'
       traefik.enable: "true"
       traefik.docker.network: "traefik_default"
       traefik.http.routers.strava-hevy.rule: "Host(`strava-hevy.${NOVA_DOMAIN}`)"

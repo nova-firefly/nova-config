@@ -61,6 +61,7 @@ services:
       retries: 5
       start_period: 120s
     labels:
+      kuma.__health: '"Immich", "https://immich.${NOVA_DOMAIN}/api/server/ping", "pong"'
       traefik.enable: "true"
       traefik.http.routers.immich.rule: "Host(`immich.${NOVA_DOMAIN}`)"
       traefik.http.routers.immich.entrypoints: "websecure"
