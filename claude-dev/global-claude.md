@@ -54,7 +54,7 @@ To manage stacks, use the **`nova`** command. It runs `nova.sh` on the host over
 it is the only host access this container has. The host decides what it will run:
 
 ```bash
-nova ps dev | nova health | nova up media | nova restart media kometa | nova recreate infra scrutiny
+nova ps dev | nova health | nova up media | nova restart media kometa | nova recreate infra beszel
 ```
 
 Refused: `config`, `logs`, `init`, `orphans`, flags, and `down dev`. Anything that can
