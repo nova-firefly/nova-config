@@ -263,7 +263,9 @@ services:
       - "socket-proxy"
     environment:
       - "TZ=${TZ}"
-      - "GLANCES_OPT=-w"
+      # 5s refresh, no containers plugin: polling stats for all ~64 containers through the
+      # socket proxy every 2s cost ~15-20% of a core. Beszel keeps per-container history.
+      - "GLANCES_OPT=-w -t 5 --disable-plugin containers"
       - "DOCKER_HOST=tcp://127.0.0.1:2375"
     healthcheck:
       # Glances 5 moved the REST API from /api/4 to /api/5 (the v4 path now 404s).
@@ -338,7 +340,10 @@ services:
     # "Add System" dialog (public key). Until both are set in .env this container
     # restart-loops; that's expected on first deploy.
     #
-    # S.M.A.R.T. (replaces Scrutiny): the :alpine image ships smartctl. Drives are mapped
+    # GPU: the -nvidia image reads the GTX 970 via the NVIDIA Container Toolkit (utility
+    # capability is enough). Beszel docs say it also handles S.M.A.R.T. like :alpine.
+    #
+    # S.M.A.R.T. (replaces Scrutiny): smartctl reads the drives below. Drives are mapped
     # by WWN, never by host sdX name — sdX reshuffled after the Oct 2026 board swap.
     # Docker resolves each by-id symlink when the container is created, so the
     # container-side names below are stable by role. Only SATA drives here, so
@@ -349,11 +354,22 @@ services:
     depends_on:
       - "socket-proxy"
       - "beszel"
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [utility]
     devices:
       - "/dev/disk/by-id/wwn-0x5001b44f2a9cf9fc:/dev/sda"   # SanDisk Ultra II 480GB SSD — boot
       - "/dev/disk/by-id/wwn-0x50014ee6064fe1a7:/dev/sdb"   # WD 2TB (WD2003FZEX) — /data1
       - "/dev/disk/by-id/wwn-0x50014ee2101ae7a2:/dev/sdc"   # WD 1TB (WD10EZEX) — /data2
       - "/dev/disk/by-id/wwn-0x5000cca0b0dfa69c:/dev/sdd"   # WD 10TB (WD101EFBX) — /data3
+      # Explicit GPU nodes so a host udev event / daemon-reload can't silently revoke
+      # access (same failure as plex; see media/compose.yaml).
+      - "/dev/nvidiactl:/dev/nvidiactl"
+      - "/dev/nvidia0:/dev/nvidia0"
     environment:
       - "TZ=${TZ}"
       - "HUB_URL=http://127.0.0.1:8091"
@@ -365,7 +381,7 @@ services:
       - "DOCKER_IMAGE_CHECK=false"
       # No TCP listener on the host: SSH mode is disabled on the hub anyway.
       - "LISTEN=/var/lib/beszel-agent/beszel.sock"
-    image: "henrygd/beszel-agent:alpine"
+    image: "henrygd/beszel-agent-nvidia:latest"
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"
