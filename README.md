@@ -9,7 +9,7 @@ Docker Compose configuration for managing self-hosted services, split into indep
 | **Media** | `media/compose.yaml` | Plex, Radarr, Sonarr, Bazarr, Prowlarr, Tautulli, Seerr, Kometa, qBittorrent (Gluetun VPN) |
 | **Immich** | `immich/compose.yaml` | Immich Server, Machine Learning, Postgres, Redis |
 | **Home** | `home/compose.yaml` | Home Assistant, Z-Wave JS UI, Music Assistant, Matter |
-| **Infra** | `infra/compose.yaml` | Traefik, Authelia (separate stack), Arcane, Dockge, WUD, DuckDNS, Homepage, Glances, Scrutiny |
+| **Infra** | `infra/compose.yaml` | Traefik, Authelia (separate stack), Arcane, Dockge, WUD, DuckDNS, Homepage, Glances, Beszel (monitoring history + S.M.A.R.T.) |
 | **Authelia** | `authelia/compose.yaml` | Authelia + Redis (forward-auth for protected services) |
 | **Backup** | `backup/compose.yaml` | Backrest, Duplicati |
 | **Gaming** | `gaming/compose.yaml` | Minecraft server |

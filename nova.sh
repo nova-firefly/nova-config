@@ -34,7 +34,7 @@
 #   ./nova.sh restart media kometa  # Restart only kometa service in media stack
 #   ./nova.sh update infra          # Pull + restart infra stack
 #   ./nova.sh recreate dev          # Full rebuild and restart dev stack
-#   ./nova.sh recreate infra scrutiny  # Recreate only the scrutiny service in infra
+#   ./nova.sh recreate infra beszel    # Recreate only the beszel service in infra
 #   ./nova.sh health                # Show unhealthy/starting containers
 #   ./nova.sh orphans               # Find and optionally remove containers no longer in config
 #   ./nova.sh reconcile             # Detect + recreate any missing containers across all stacks

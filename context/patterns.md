@@ -407,3 +407,22 @@ http:
           - url: http://host.docker.internal:PORT
         passHostHeader: true
 ```
+
+## Alert Channels (ntfy)
+
+Self-hosted ntfy (`tools` stack) at `ntfy.${NOVA_DOMAIN}`. Three topics, split by how fast someone needs to act:
+
+| Topic | Priority | Publishers | Meant for |
+|---|---|---|---|
+| `nova-compose` (`NTFY_TOPIC`) | default | `nova.sh` (up/down/update/heal/reconcile results) | ops log — read when convenient |
+| `nova-alerts` | default (3) | Beszel routine alerts: CPU, memory, disk usage, temperature, container health | look today |
+| `nova-critical` | urgent (5) | Beszel: host down, S.M.A.R.T. drive FAILED | act now — the phone app should override Do Not Disturb for this topic |
+
+Discord (`discord.notify`) stays for WUD image-update chatter only.
+
+**Beszel can't route by alert type**: every alert a user owns goes to that user's notification URLs. The split is done with **two Beszel accounts**, both with the **admin** role (Beszel blocks internal notification hosts like `ntfy` for non-admin accounts):
+
+- Your account: routine alerts → `ntfy://ntfy:80/nova-alerts?scheme=http&title=Beszel`
+- `critical` account: only the **Status** (down) alert → `ntfy://ntfy:80/nova-critical?scheme=http&priority=5&tags=rotating_light&title=Beszel%20CRITICAL`
+
+The hub reaches ntfy directly on `traefik_default` (`ntfy:80`, plain HTTP), not through Traefik. S.M.A.R.T. pass→FAIL notifications are built in (no opt-in) and go to every user in the system's `users` list (`internal/alerts/alerts_smart.go`), so share the `nova` system with the `critical` account. Notification settings live in Beszel's database, not in compose (declarative provisioning is upstream issue henrygd/beszel#2527).

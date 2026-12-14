@@ -1,4 +1,4 @@
-# Infrastructure Stack - Traefik, Arcane, WUD, DuckDNS, Homepage, Glances, Volume Sharer, Scrutiny
+# Infrastructure Stack - Traefik, Arcane, WUD, DuckDNS, Homepage, Glances, Volume Sharer, Beszel
 # Usage: ./nova.sh up infra   (or: docker compose -f infra/compose.yaml up -d)
 # Requires .env file for: DUCKDNS_TOKEN, NOVA_DOMAIN
 
@@ -333,10 +333,23 @@ services:
     # KEY and TOKEN come from the hub: Settings -> Tokens (universal token) and the
     # "Add System" dialog (public key). Until both are set in .env this container
     # restart-loops; that's expected on first deploy.
+    #
+    # S.M.A.R.T. (replaces Scrutiny): the :alpine image ships smartctl. Drives are mapped
+    # by WWN, never by host sdX name — sdX reshuffled after the Oct 2026 board swap.
+    # Docker resolves each by-id symlink when the container is created, so the
+    # container-side names below are stable by role. Only SATA drives here, so
+    # SYS_RAWIO is enough; NVMe would also need SYS_ADMIN.
+    cap_add:
+      - "SYS_RAWIO"
     container_name: "beszel-agent"
     depends_on:
       - "socket-proxy"
       - "beszel"
+    devices:
+      - "/dev/disk/by-id/wwn-0x5001b44f2a9cf9fc:/dev/sda"   # SanDisk Ultra II 480GB SSD — boot
+      - "/dev/disk/by-id/wwn-0x50014ee6064fe1a7:/dev/sdb"   # WD 2TB (WD2003FZEX) — /data1
+      - "/dev/disk/by-id/wwn-0x50014ee2101ae7a2:/dev/sdc"   # WD 1TB (WD10EZEX) — /data2
+      - "/dev/disk/by-id/wwn-0x5000cca0b0dfa69c:/dev/sdd"   # WD 10TB (WD101EFBX) — /data3
     environment:
       - "TZ=${TZ}"
       - "HUB_URL=http://127.0.0.1:8091"
@@ -348,7 +361,7 @@ services:
       - "DOCKER_IMAGE_CHECK=false"
       # No TCP listener on the host: SSH mode is disabled on the hub anyway.
       - "LISTEN=/var/lib/beszel-agent/beszel.sock"
-    image: "henrygd/beszel-agent:latest"
+    image: "henrygd/beszel-agent:alpine"
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"
@@ -429,50 +442,6 @@ services:
       - "3003:3000/tcp"
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock"
-
-  scrutiny:
-    container_name: "scrutiny"
-    cap_add:
-      - "SYS_RAWIO"       # Required to issue ATA/SCSI passthrough commands for SMART
-      - "SYS_ADMIN"       # Required for NVMe SMART access on some kernels
-    devices:
-      - "/dev/sda:/dev/sda"
-      - "/dev/sdb:/dev/sdb"
-      - "/dev/sdc:/dev/sdc"
-      - "/dev/sdd:/dev/sdd"
-    environment:
-      - "TZ=${TZ}"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -fsS http://localhost:8080/api/health >/dev/null || exit 1"]
-      interval: 30s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
-    image: "ghcr.io/analogj/scrutiny:master-omnibus"
-    labels:
-      traefik.enable: "true"
-      traefik.http.routers.scrutiny.rule: "Host(`scrutiny.${NOVA_DOMAIN}`)"
-      traefik.http.routers.scrutiny.entrypoints: "websecure"
-      traefik.http.routers.scrutiny.tls: "true"
-      traefik.http.routers.scrutiny.middlewares: "authelia@file"
-      traefik.http.services.scrutiny.loadbalancer.server.port: "8080"
-      homepage.group: "Infrastructure"
-      homepage.name: "Scrutiny"
-      homepage.icon: "scrutiny.png"
-      homepage.href: "https://scrutiny.${NOVA_DOMAIN}"
-      homepage.description: "Hard Drive Health (S.M.A.R.T.)"
-      wud.watch: "true"
-      wud.watch.digest: "true"
-      wud.trigger.include: "discord.notify"
-    networks:
-      - "traefik_default"
-    ports:
-      - "8082:8080/tcp"
-    restart: "unless-stopped"
-    volumes:
-      - "../scrutiny/scrutiny.yaml:/opt/scrutiny/config/scrutiny.yaml:ro"
-      - "scrutiny_data:/opt/scrutiny/data"
-      - "/run/udev:/run/udev:ro"
 
   # --- On-demand container spin-up (Sablier + scoped socket proxy) ---
   # Sablier stops idle containers and restarts them on the next HTTP request via
@@ -774,9 +743,6 @@ volumes:
     external: true
 
   samba_config:
-    external: true
-
-  scrutiny_data:
     external: true
 
   arcane_data:
