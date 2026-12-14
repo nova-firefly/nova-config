@@ -67,9 +67,10 @@
 #   5. Once confirmed, on the Q1000K admin UI (192.168.0.1 or http://modem):
 #      Advanced Setup -> LAN Settings -> DHCP Settings -> set "DHCP DNS Type"
 #      to "Custom Servers" -> Primary DNS = nova's LAN IP, Secondary DNS =
-#      1.1.1.1 (or another public resolver). The secondary is important: if
-#      the dns stack/host ever goes down, clients fail over to it instead of
-#      losing all DNS resolution LAN-wide.
+#      192.168.0.1 (the router itself, NOT a public resolver: Android
+#      prefers any DoT-capable server sorted by IP, so 1.1.1.1 would bypass
+#      AdGuard). The secondary is important: if the dns stack/host ever goes
+#      down, clients fail over to it instead of losing DNS LAN-wide.
 #
 # Encrypted DNS (DNS-over-TLS, port 853, LAN only): certs-dumper copies
 # Traefik's wildcard cert into adguard_certs; AdGuardHome.yaml's tls: block
