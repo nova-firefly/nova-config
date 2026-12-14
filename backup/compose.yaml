@@ -62,8 +62,11 @@ services:
       - "backrest_backrest_cache:/cache"
       - "backrest_backrest_config:/config"
       - "backrest_backrest_data:/data"
-      # Only writable mount: restores land here (every source above is :ro).
+      # Restores land here (every source above is :ro).
       - "${BACKREST_RESTORE_PATH:-/data1/backrest-restore}:/restore"
+      # SSH key, config and known_hosts for the SFTP repo on the desktop.
+      # Files must be root-owned (ssh runs as root here); see context/backups.md.
+      - "${NOVA_USER_HOME}/.backrest-ssh:/root/.ssh"
 
 volumes:
 
