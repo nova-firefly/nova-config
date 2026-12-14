@@ -415,8 +415,12 @@ services:
       - "WUD_TRIGGER_DISCORD_NOTIFY_URL=${DISCORD_WEBHOOK_URL}"
       - "WUD_TRIGGER_DISCORD_NOTIFY_ONCE=true"
       - "WUD_TRIGGER_DOCKER_LOCAL_PRUNE=true"
-      # Registries - lscr.io (LinuxServer) images not auto-detected without this
-      - "WUD_REGISTRY_LSCR_PUBLIC_URL=https://lscr.io"
+      # Registries - lscr.io (LinuxServer) isn't a default registry, and its 8.x
+      # provider requires USERNAME + TOKEN (no URL field). It reuses ghcr's auth,
+      # which sends base64(TOKEN) as the bearer, so TOKEN=":" is the same anonymous
+      # token ghcr uses for public images. lscr.io accepts it (verified: 401 -> 200).
+      - "WUD_REGISTRY_LSCR_PUBLIC_USERNAME=anonymous"
+      - "WUD_REGISTRY_LSCR_PUBLIC_TOKEN=:"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null || exit 1"]
       interval: 30s
@@ -425,7 +429,7 @@ services:
       start_period: 30s
     # Pinned: 9.x made auth mandatory and exits on boot when no admin is configured.
     # Authelia already guards wud.${NOVA_DOMAIN}. Moving to 9.x means adding
-    # WUD_AUTH_ADMIN_USER/PASSWORD (or Authelia OIDC) plus a /store volume.
+    # WUD_AUTH_ADMIN_USER/PASSWORD (or Authelia OIDC); /store is already persisted.
     image: "getwud/wud:8.4.0"
     labels:
       traefik.enable: "true"
@@ -446,6 +450,9 @@ services:
       - "3003:3000/tcp"
     volumes:
       - "/var/run/docker.sock:/var/run/docker.sock"
+      # Persists notified-update state; without it NOTIFY_ONCE resets on every
+      # recreate and WUD re-sends every pending update, tripping Discord's 429.
+      - "wud_store:/store"
 
   # --- On-demand container spin-up (Sablier + scoped socket proxy) ---
   # Sablier stops idle containers and restarts them on the next HTTP request via
@@ -747,6 +754,9 @@ volumes:
     external: true
 
   samba_config:
+    external: true
+
+  wud_store:
     external: true
 
   arcane_data:
