@@ -407,3 +407,16 @@ http:
           - url: http://host.docker.internal:PORT
         passHostHeader: true
 ```
+
+## Alert Channels (ntfy)
+
+Self-hosted ntfy (`tools` stack) at `ntfy.${NOVA_DOMAIN}`. Topics:
+
+| Topic | Publisher | Contents |
+|---|---|---|
+| `nova-compose` (`NTFY_TOPIC`) | `nova.sh` | up/down/update/heal/reconcile results |
+| `nova-hardware` | Beszel | every Beszel alert: host down, CPU/memory/disk/temperature thresholds, container health, S.M.A.R.T. drive FAILED |
+
+Discord (`discord.notify`) stays for WUD image-update chatter only.
+
+**Beszel setup (one account, set in the UI, not compose):** Settings → Notifications → `ntfy://ntfy:80/nova-hardware?scheme=http&title=Beszel`. The hub reaches ntfy directly on `traefik_default` (plain HTTP), not through Traefik. That only works because the account is an **admin**: Beszel blocks internal notification hosts for non-admin accounts (`internal/alerts/notification_client.go`). S.M.A.R.T. pass→FAIL notifications are built in (no opt-in) and go to every user the system is shared with (`internal/alerts/alerts_smart.go`); all other alerts are enabled per system in the UI. Declarative provisioning of notifications is upstream issue henrygd/beszel#2527.
