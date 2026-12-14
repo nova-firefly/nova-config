@@ -426,15 +426,26 @@ Recommended host hardening once `shell` is up (see `.env.example` Shell section 
 
 | Service | Image | Port(s) | URL | Notes |
 |---------|-------|---------|-----|-------|
-| minecraft | itzg/minecraft-server:java25 | 25565 | — | Vanilla Minecraft; data in `minecraft_data` volume |
+| minecraft | itzg/minecraft-server:java25 | 25565/tcp (Java), 19132/udp (Bedrock) | — | Paper 26.3 + Geyser/Floodgate (Bedrock crossplay) + ViaVersion, CoreProtect (rollback), PlaytimeLimiter (daily limits), EasyChatFilter (PG13 chat); whitelist enforced; data in `minecraft_paper_data` volume |
+| minecraft-extensions | curlimages/curl:latest | — | — | One-shot (`restart: "no"`, exits 0): downloads the MCXboxBroadcast Geyser extension into `plugins/Geyser-Spigot/extensions/` before `minecraft` starts. A failed download doesn't block the server. Re-run by `nova.sh heal`; the jar is swapped atomically. |
 
-**External volumes:** `minecraft_data`
+**External volumes:** `minecraft_paper_data`. The old vanilla world (opened on 26.4, so it can't be loaded on 26.3) stays in `minecraft_data`, which is no longer mounted.
 
-**Updates:** WUD watches the image digest and sends Discord notifications; redeploy with `./nova.sh update gaming`.
+**Env:** `MINECRAFT_WHITELIST`, `MINECRAFT_OPS` (comma-separated Java usernames). Bedrock players get a `.` prefix and are whitelisted from the console: `docker attach minecraft` → `fwhitelist add <gamertag>` (detach with Ctrl-P Ctrl-Q).
+
+**Idle mode:** `PAUSE_WHEN_EMPTY_SECONDS=60` stops world ticking when empty (resumes instantly on join, all editions); heap is `INIT_MEMORY=1G`/`MAX_MEMORY=3G` with `-XX:G1PeriodicGCInterval=300000` so idle heap is returned to the host. Full stop + wake-on-connect (lazymc/mc-router) was rejected: Java-only, and it would take the console Friends-tab entry offline.
+
+**Version pin:** `VERSION=26.3` because Paper 26.4 is experimental and Geyser/Floodgate don't start on it yet. Bump only after both support the new version, since a world can't be downgraded once it's been opened on a newer version.
+
+**Consoles (Switch / Switch 2 / Xbox / PS):** MCXboxBroadcast signs a **spare** Microsoft account into Xbox Live and lists the server in its Friends tab. On first start, `docker logs minecraft` shows a microsoft.com/link device code; sign in with the spare account. The auth cache lives in `plugins/Geyser-Spigot/extensions/mcxboxbroadcast/`. Players add the spare account as a friend once, then join from the Friends tab. Console players also need Nintendo Switch Online (Switch) and "Join multiplayer games" + "Cross-network play" allowed on their Microsoft account.
+
+**Remote play:** players outside the LAN need router forwards for TCP 25565 and UDP 19132. MCXboxBroadcast advertises the public IP, so console players on the LAN also rely on the UDP 19132 forward (NAT loopback).
+
+**Updates:** WUD watches the image digest and sends Discord notifications; redeploy with `./nova.sh update gaming`. Geyser/Floodgate download their latest builds on each container start.
 
 **First-run setup:**
 ```bash
-docker volume create minecraft_data
+docker volume create minecraft_paper_data
 ./nova.sh up gaming
 ```
 
