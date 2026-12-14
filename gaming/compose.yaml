@@ -104,9 +104,10 @@ services:
       - "EULA=TRUE"
       - "TYPE=PAPER"
       - "VERSION=26.3"
-      # Idle mode: heap starts at 1G and can grow to 3G under load; the periodic G1 GC
+      # Idle mode: heap starts at 512M (G1 never shrinks below -Xms, so this is the idle
+      # floor) and can grow to 3G under load; the periodic G1 GC
       # (every 5 min) hands unused heap back to the host when nobody is on.
-      - "INIT_MEMORY=1G"
+      - "INIT_MEMORY=512M"
       - "MAX_MEMORY=3G"
       - "JVM_XX_OPTS=-XX:G1PeriodicGCInterval=300000"
       # Stop ticking the world 60s after the last player leaves (CPU ~0 when empty).
