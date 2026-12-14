@@ -75,6 +75,12 @@ Reference for consistent patterns when editing compose files or adding new servi
       Without it, WUD moved recyclarr `:8` → `:9` and broke it.
     - Use `ghcr.io/linuxserver/*`, never `lscr.io/linuxserver/*`. WUD 8.4.0's lscr provider
       needs credentials and passes them to `docker pull`, which ghcr rejects.
+    - **Compose can't see a tag change WUD made.** The docker trigger copies the old container's
+      `com.docker.compose.config-hash` label, so after WUD moves `foo:8` → `foo:9`, `nova.sh up`
+      thinks the container matches the compose file and leaves it on `:9`. Fix with
+      `./nova.sh recreate <stack> <service>`. Prevent it by keeping auto-updated containers on
+      floating tags (digest-only updates). If the tag is semver-like (`:8`, `:1`), add
+      `wud.tag.include: "^8$"` so WUD never switches tags.
   - **Notify-only** → `wud.trigger.include: "discord.notify"`. For anything whose failure takes
     down the network, auth or the house, or risks data: traefik, authelia, adguard, sablier,
     gluetun, the `home` stack, databases, immich server/ML (version-locked trio), backrest,

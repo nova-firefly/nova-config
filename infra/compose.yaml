@@ -167,6 +167,8 @@ services:
       homepage.description: "Compose stack manager"
       wud.watch: "true"
       wud.watch.digest: "true"
+      # Track only the :1 tag (digest updates); see patterns.md "WUD Labels".
+      wud.tag.include: "^1$"
       wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"

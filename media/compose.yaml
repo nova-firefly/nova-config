@@ -578,6 +578,9 @@ services:
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"
+      # Only track the :8 tag itself (digest updates). Stops WUD switching the tag
+      # (e.g. to 9 or 8.x.y), which compose cannot see: see patterns.md "WUD Labels".
+      wud.tag.include: "^8$"
       wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "media"
