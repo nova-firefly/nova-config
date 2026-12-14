@@ -64,11 +64,23 @@ Reference for consistent patterns when editing compose files or adding new servi
 - `wud.watch: "false"` — explicitly disable (e.g. wud itself, volume-sharer)
 - **Trigger policy** — pick based on blast radius:
   - **Auto-update** → `wud.trigger.include: "docker.local,discord.notify"`. Default for app
-    containers on a floating tag (`:latest`, `:stable`, a major tag such as `:8`). At the 04:00
-    watcher run, WUD pulls the new image and recreates the container via the Docker API,
-    cloning the *running* container's config, so `.env`/bind-mount drift in the compose file
-    can't affect it. That's why this is safe where the old `dockercompose` trigger wasn't (commit
-    f5f901c). There's no rollback: healthchecks + Beszel surface a bad update.
+    containers on a floating tag (`:latest`, `:stable`, a major tag such as `:8`). WUD checks
+    at 04:00, **and also when WUD starts and when a watched container is created**, so a
+    `nova.sh up` can trigger updates right away. It pulls the new image and recreates the
+    container via the Docker API, cloning the *running* container's config, so `.env`/bind-mount
+    drift in the compose file can't affect it. That's why this is safe where the old
+    `dockercompose` trigger wasn't (commit f5f901c). There's no rollback: healthchecks + Beszel
+    surface a bad update.
+    - `WUD_TRIGGER_DOCKER_LOCAL_THRESHOLD=minor` blocks semver **major** tag jumps globally.
+      Without it, WUD moved recyclarr `:8` → `:9` and broke it.
+    - Use `ghcr.io/linuxserver/*`, never `lscr.io/linuxserver/*`. WUD 8.4.0's lscr provider
+      needs credentials and passes them to `docker pull`, which ghcr rejects.
+    - **Compose can't see a tag change WUD made.** The docker trigger copies the old container's
+      `com.docker.compose.config-hash` label, so after WUD moves `foo:8` → `foo:9`, `nova.sh up`
+      thinks the container matches the compose file and leaves it on `:9`. Fix with
+      `./nova.sh recreate <stack> <service>`. Prevent it by keeping auto-updated containers on
+      floating tags (digest-only updates). If the tag is semver-like (`:8`, `:1`), add
+      `wud.tag.include: "^8$"` so WUD never switches tags.
   - **Notify-only** → `wud.trigger.include: "discord.notify"`. For anything whose failure takes
     down the network, auth or the house, or risks data: traefik, authelia, adguard, sablier,
     gluetun, the `home` stack, databases, immich server/ML (version-locked trio), backrest,

@@ -53,7 +53,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    image: "lscr.io/linuxserver/bazarr:latest"
+    image: "ghcr.io/linuxserver/bazarr:latest"
     labels:
       traefik.enable: "true"
       traefik.http.routers.bazarr.rule: "Host(`bazarr.${NOVA_DOMAIN}`)"
@@ -243,7 +243,7 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    image: "lscr.io/linuxserver/prowlarr:latest"
+    image: "ghcr.io/linuxserver/prowlarr:latest"
     labels:
       traefik.enable: "true"
       traefik.http.routers.prowlarr.rule: "Host(`prowlarr.${NOVA_DOMAIN}`)"
@@ -570,11 +570,17 @@ services:
       retries: 3
       start_period: 30s
     # Upstream stopped publishing :latest (only semver + edge), so :latest 404s.
-    # Pinned to the v8 major (running 8.3.2); check release notes before moving to 9.
+    # Pinned to the v8 major on purpose. v9 is breaking: it runs a server, not cron, and needs
+    # RECYCLARR_API_KEY (32+ chars) or it exits at startup. Its schedule moves to settings.yml
+    # (server.schedule.cron), PUID/PGID and the pgrep healthcheck go away, and it needs a state
+    # volume so it does not write into this git-tracked /config. See recyclarr.dev upgrade-guide/v9.0.
     image: "ghcr.io/recyclarr/recyclarr:8"
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"
+      # Only track the :8 tag itself (digest updates). Stops WUD switching the tag
+      # (e.g. to 9 or 8.x.y), which compose cannot see: see patterns.md "WUD Labels".
+      wud.tag.include: "^8$"
       wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "media"
@@ -915,7 +921,7 @@ services:
       timeout: 10s
       retries: 3
       start_period: 60s
-    image: "lscr.io/linuxserver/qbittorrent:latest"
+    image: "ghcr.io/linuxserver/qbittorrent:latest"
     labels:
       homepage.group: "Downloads"
       homepage.name: "qBittorrent"

@@ -52,7 +52,7 @@ services:
     environment:
       - "SUBDOMAINS=${DUCKDNS_SUBDOMAIN}"
       - "TOKEN=${DUCKDNS_TOKEN}"
-    image: "lscr.io/linuxserver/duckdns:latest"
+    image: "ghcr.io/linuxserver/duckdns:latest"
     labels:
       wud.watch: "true"
       wud.watch.digest: "true"
@@ -167,6 +167,8 @@ services:
       homepage.description: "Compose stack manager"
       wud.watch: "true"
       wud.watch.digest: "true"
+      # Track only the :1 tag (digest updates); see patterns.md "WUD Labels".
+      wud.tag.include: "^1$"
       wud.trigger.include: "docker.local,discord.notify"
     networks:
       - "traefik_default"
@@ -416,12 +418,13 @@ services:
       - "WUD_TRIGGER_DISCORD_NOTIFY_URL=${DISCORD_WEBHOOK_URL}"
       - "WUD_TRIGGER_DISCORD_NOTIFY_ONCE=true"
       - "WUD_TRIGGER_DOCKER_LOCAL_PRUNE=true"
-      # Registries - lscr.io (LinuxServer) isn't a default registry, and its 8.x
-      # provider requires USERNAME + TOKEN (no URL field). It reuses ghcr's auth,
-      # which sends base64(TOKEN) as the bearer, so TOKEN=":" is the same anonymous
-      # token ghcr uses for public images. lscr.io accepts it (verified: 401 -> 200).
-      - "WUD_REGISTRY_LSCR_PUBLIC_USERNAME=anonymous"
-      - "WUD_REGISTRY_LSCR_PUBLIC_TOKEN=:"
+      # Never auto-apply a semver MAJOR tag change (e.g. recyclarr :8 -> :9). Digest
+      # updates on floating tags and minor/patch tag bumps still apply.
+      - "WUD_TRIGGER_DOCKER_LOCAL_THRESHOLD=minor"
+      # Registries: LinuxServer images use ghcr.io/linuxserver/* (same images as
+      # lscr.io, which just redirects to ghcr). WUD 8.4.0's lscr provider requires
+      # credentials and hands them to docker pull, which ghcr rejects, so lscr.io
+      # refs can't be auto-updated. Don't use lscr.io in compose files.
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:3000/ >/dev/null || exit 1"]
       interval: 30s
