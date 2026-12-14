@@ -438,7 +438,7 @@ Recommended host hardening once `shell` is up (see `.env.example` Shell section 
 
 **External volumes:** `backrest_backrest_cache`, `backrest_backrest_config`, `backrest_backrest_data`
 
-No host port (UI only via Traefik + Authelia). Writable restore target: `${BACKREST_RESTORE_PATH}` → `/restore`. Repos, plans and excludes: see `context/backups.md`.
+No host port (UI only via Traefik + Authelia). Writable restore target: `${BACKREST_RESTORE_PATH}` → `/restore`. SFTP key/config: `${NOVA_USER_HOME}/.backrest-ssh` → `/root/.ssh`. Repos, plans and excludes: see `context/backups.md`.
 
 ---
 
