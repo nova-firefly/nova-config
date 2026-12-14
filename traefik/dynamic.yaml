@@ -85,24 +85,6 @@ http:
             refreshFrequency: "5s"
             showDetails: true
 
-    sablier-vikunja:
-      plugin:
-        sablier:
-          sablierUrl: "http://sablier:10000"
-          group: "vikunja"
-          sessionDuration: "60m"
-          keepAliveInterval: "30s"
-          ignoreUserAgent:
-            - "(?i)uptimerobot"
-            - "(?i)uptime-kuma"
-            - "curl"
-            - "wget"
-          dynamic:
-            displayName: "Vikunja"
-            theme: "ghost"
-            refreshFrequency: "5s"
-            showDetails: true
-
     sablier-snapotter:
       plugin:
         sablier:
