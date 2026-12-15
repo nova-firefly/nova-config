@@ -139,6 +139,62 @@ http:
             refreshFrequency: "5s"
             showDetails: true
 
+    sablier-arcane:
+      plugin:
+        sablier:
+          sablierUrl: "http://sablier:10000"
+          group: "arcane"
+          sessionDuration: "60m"
+          keepAliveInterval: "30s"
+          ignoreUserAgent:
+            - "(?i)uptimerobot"
+            - "(?i)uptime-kuma"
+            - "curl"
+            - "wget"
+          dynamic:
+            displayName: "Arcane"
+            theme: "ghost"
+            refreshFrequency: "5s"
+            showDetails: true
+
+    sablier-glances:
+      plugin:
+        sablier:
+          sablierUrl: "http://sablier:10000"
+          group: "glances"
+          sessionDuration: "60m"
+          keepAliveInterval: "30s"
+          ignoreUserAgent:
+            - "(?i)uptimerobot"
+            - "(?i)uptime-kuma"
+            - "curl"
+            - "wget"
+          dynamic:
+            displayName: "Glances"
+            theme: "ghost"
+            refreshFrequency: "5s"
+            showDetails: true
+
+    sablier-metube:
+      plugin:
+        sablier:
+          sablierUrl: "http://sablier:10000"
+          group: "metube"
+          # Longer session: downloads keep running after the tab closes,
+          # and the session only renews on page hits. 3h covers a long playlist.
+          sessionDuration: "3h"
+          keepAliveInterval: "30s"
+          ignoreUserAgent:
+            - "(?i)uptimerobot"
+            - "(?i)uptime-kuma"
+            - "curl"
+            - "wget"
+          dynamic:
+            displayName: "MeTube"
+            theme: "ghost"
+            refreshFrequency: "5s"
+            showDetails: true
+
     sablier-movienight-test:
       plugin:
         sablier:
@@ -197,6 +253,7 @@ http:
       service: glances
       middlewares:
         - authelia
+        - sablier-glances
 
     dns:
       rule: Host(`dns.{{ env "NOVA_DOMAIN" }}`)

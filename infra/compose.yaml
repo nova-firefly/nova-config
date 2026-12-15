@@ -109,11 +109,17 @@ services:
       disable: true  # distroless image has no shell, wget, or curl; app health confirmed via logs
     labels:
       traefik.enable: "true"
+      # On-demand: Sablier wakes it on a browser hit, stops it after 60m idle.
+      # allownonrunning keeps the router registered while it's stopped.
+      traefik.docker.allownonrunning: "true"
       traefik.http.routers.arcane.rule: "Host(`arcane.${NOVA_DOMAIN}`)"
       traefik.http.routers.arcane.entrypoints: "websecure"
       traefik.http.routers.arcane.tls: "true"
-      traefik.http.routers.arcane.middlewares: "authelia@file"
+      traefik.http.routers.arcane.middlewares: "authelia@file,sablier-arcane@file"
       traefik.http.services.arcane.loadbalancer.server.port: "3552"
+      sablier.enable: "true"
+      sablier.group: "arcane"
+      homepage.id: "ondemand-arcane"
       homepage.group: "Infrastructure"
       homepage.name: "Arcane"
       homepage.icon: "arcane.svg"
@@ -276,6 +282,11 @@ services:
       start_period: 20s
     image: "nicolargo/glances:latest-full"
     labels:
+      # On-demand: the sablier-glances middleware on its file-provider route
+      # (traefik/dynamic.yaml) wakes it on a browser hit, stops it after 60m idle.
+      sablier.enable: "true"
+      sablier.group: "glances"
+      homepage.id: "ondemand-glances"
       homepage.group: "Infrastructure"
       homepage.name: "Glances"
       homepage.icon: "glances.png"
