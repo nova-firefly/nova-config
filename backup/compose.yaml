@@ -21,6 +21,13 @@ services:
       - "XDG_CACHE_HOME=/cache"
       - "BACKREST_DATA=/data"
       - "BACKREST_CONFIG=/config/config.json"
+      # Repos/plans/hooks are code: backup/backrest/config.json (read-only in the UI).
+      # Secrets are not in it: see context/backups.md.
+      - "BACKREST_EXTERNAL_CONFIG=/nova-config/backup/backrest/config.json"
+      # Read by hook commands in that file (shell-expanded at run time).
+      - "BACKREST_DESKTOP_HOST=${BACKREST_DESKTOP_HOST}"
+      - "BACKREST_KUMA_TOKEN_SERVER_CONFIG=${BACKREST_KUMA_TOKEN_SERVER_CONFIG:-}"
+      - "BACKREST_KUMA_TOKEN_IMMICH=${BACKREST_KUMA_TOKEN_IMMICH:-}"
     hostname: "backrest"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:9898/ >/dev/null || exit 1"]
@@ -44,11 +51,11 @@ services:
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "discord.notify"
+    # No host port: the UI is reachable only through Traefik + Authelia.
+    # Backrest auth is disabled, so a published port would bypass SSO.
     networks:
       - "backrest_default"
       - "traefik_default"
-    ports:
-      - "9898:9898/tcp"
     restart: "unless-stopped"
     volumes:
       - "/data1:/hd1:ro"
@@ -62,6 +69,11 @@ services:
       - "backrest_backrest_cache:/cache"
       - "backrest_backrest_config:/config"
       - "backrest_backrest_data:/data"
+      # Restores land here (every source above is :ro).
+      - "${BACKREST_RESTORE_PATH:-/data1/backrest-restore}:/restore"
+      # SSH key, config and known_hosts for the SFTP repo on the desktop.
+      # Files must be root-owned (ssh runs as root here); see context/backups.md.
+      - "${NOVA_USER_HOME}/.backrest-ssh:/root/.ssh"
 
 volumes:
 
