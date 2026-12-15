@@ -388,6 +388,8 @@ For services used occasionally (photo tools, ad-hoc utilities), Sablier stops th
 
 **Long-lived connections:** the middleware sets `keepAliveInterval: 30s` so SSE, WebSockets, and long uploads renew the session while active. If a service depends heavily on WebSockets and users report drop-outs, drop this to `10s` or increase `sessionDuration`.
 
+**Apps started outside Sablier:** `nova up`, a WUD update or a host reboot starts on-demand containers without a Sablier session. With only the default `auto-stop-on-startup` they would run until someone visited them. Sablier runs with `--provider.auto-warm-externally-started=true` and `--sessions.default-duration=60m`, so it gives such a container a 60m session and stops it when that expires. Keep this in Sablier rather than in `nova.sh`: it also covers reboots and WUD.
+
 **Interaction with `nova.sh reconcile` and `nova-heal`:**
 
 - `nova.sh reconcile` (systemd timer, every 15m via `host-scripts/nova-reconcile.timer`) checks each stack with `docker ps -a` — a container in `exited` state still exists, so a Sablier-stopped service is treated as *present* and never recreated. Safe.
