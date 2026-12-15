@@ -27,7 +27,7 @@
           ],
           "onError": "ON_ERROR_CANCEL",
           "actionCommand": {
-            "command": "nc -z -w 5 \"$BACKREST_DESKTOP_HOST\" 22"
+            "command": "timeout 5 bash -c \"</dev/tcp/$BACKREST_DESKTOP_HOST/22\""
           }
         }
       ]
