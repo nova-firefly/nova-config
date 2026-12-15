@@ -780,7 +780,9 @@ services:
       homepage.name: "Homescreen Hero"
       homepage.icon: "plex.svg"
       homepage.href: "https://homescreen-hero.${NOVA_DOMAIN}"
-      homepage.description: "Collections · on-demand"
+      homepage.description: "Collections"
+      # ondemand- prefix: homepage/custom.css shows 💤 instead of a dot while Sablier has it stopped
+      homepage.id: "ondemand-homescreen-hero"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "docker.local,discord.notify"

@@ -378,10 +378,11 @@ For services used occasionally (photo tools, ad-hoc utilities), Sablier stops th
 4. Add Homepage tile hints so the sleeping state reads as "idle" instead of "broken":
 
    ```yaml
-   homepage.description: "<short desc> · on-demand"
+   homepage.description: "<short desc>"
+   homepage.id: "ondemand-<service>"
    ```
 
-   Homepage's docker provider (`homepage/docker.yaml` → `socket-proxy`) already surfaces container state — a green dot when running, a red dot when Sablier has stopped it. The `on-demand` suffix tells users a red dot means "idle" rather than "down". Clicking the tile navigates to the URL and Traefik/Sablier handle the wake via the ghost loading page — no separate button needed.
+   Homepage's docker provider (`homepage/docker.yaml` → `socket-proxy`) surfaces container state as a dot. The `ondemand-` id prefix makes `homepage/custom.css` swap the orange "exited" dot for 💤 while Sablier has the container stopped, so idle reads differently from down without any extra description text. Clicking the tile navigates to the URL and Traefik/Sablier handle the wake via the ghost loading page — no separate button needed.
 
 5. Verify: hit the URL after a fresh boot, cancel any active session (or wait 60m), then hit again — you should see the ghost loading theme, then the app. Homepage's tile dot should flip red while asleep and green after the wake.
 
