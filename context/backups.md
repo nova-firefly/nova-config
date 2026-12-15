@@ -146,9 +146,9 @@ docker run --rm --entrypoint /backrest \
 nova recreate backup backrest
 ```
 If `--external-config` is an unknown flag, the image is too old for external config mode:
-update it first. After the first run, check in a container shell (Arcane → backrest →
-shell) that `nc -z -w 5 $BACKREST_DESKTOP_HOST 22; echo $?` prints `0` while the desktop is
-on. If `nc` is missing, change the hook to `bash -c '</dev/tcp/'"$BACKREST_DESKTOP_HOST"'/22'`.
+update it first. The reachability hook uses `timeout` + bash `/dev/tcp`, both confirmed in
+the image (BusyBox `nc` may lack `-z`). It cancels the run if the desktop refuses the
+connection or doesn't answer within 5 s.
 
 ## Plans
 
