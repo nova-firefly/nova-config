@@ -481,6 +481,12 @@ services:
     command:
       - "start"
       - "--provider.name=docker"
+      # On-demand apps started outside Sablier (nova up, WUD updates, reboots) get an
+      # idle session too, so they sleep after default-duration instead of running
+      # until someone happens to visit them. Requests through the Traefik plugin still
+      # use each middleware's own sessionDuration (60m, or 3h for MeTube).
+      - "--provider.auto-warm-externally-started=true"
+      - "--sessions.default-duration=60m"
     environment:
       - "DOCKER_HOST=tcp://socket-proxy-sablier:2375"
     healthcheck:
