@@ -21,6 +21,13 @@ services:
       - "XDG_CACHE_HOME=/cache"
       - "BACKREST_DATA=/data"
       - "BACKREST_CONFIG=/config/config.json"
+      # Repos/plans/hooks are code: backup/backrest/config.json (read-only in the UI).
+      # Secrets are not in it: see context/backups.md.
+      - "BACKREST_EXTERNAL_CONFIG=/nova-config/backup/backrest/config.json"
+      # Read by hook commands in that file (shell-expanded at run time).
+      - "BACKREST_DESKTOP_HOST=${BACKREST_DESKTOP_HOST}"
+      - "BACKREST_KUMA_TOKEN_SERVER_CONFIG=${BACKREST_KUMA_TOKEN_SERVER_CONFIG:-}"
+      - "BACKREST_KUMA_TOKEN_IMMICH=${BACKREST_KUMA_TOKEN_IMMICH:-}"
     hostname: "backrest"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:9898/ >/dev/null || exit 1"]

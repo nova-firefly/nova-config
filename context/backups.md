@@ -1,9 +1,19 @@
 # Backups (Backrest)
 
-Backrest (`backup` stack) drives restic. Its config lives in the `backrest_backrest_config`
-volume (`config.json`) and is edited in the UI at `backrest.${NOVA_DOMAIN}`. Repo passwords
-and keys are entered there or kept on the host and are **never** committed here. This file
-is the source of truth for *what* the config should be, so it can be rebuilt on a new server.
+Backrest (`backup` stack) drives restic. **Repos, plans, schedules, excludes, retention and
+hooks are code:** `backup/backrest/config.json`, loaded in Backrest's external config mode
+(`BACKREST_EXTERNAL_CONFIG`). They are read-only in the UI at `backrest.${NOVA_DOMAIN}`;
+browsing snapshots and restoring still work there. To change a backup: edit the file, open
+a PR, deploy, then `nova restart backup backrest`.
+
+Secrets are **not** in that file:
+- The repo password is `${file:/root/.ssh/restic-password}` (host `~/.backrest-ssh/`).
+- The desktop IP and Uptime-Kuma push tokens are env vars from `.env`. Hook commands read
+  them as `$VAR`. Use plain `$VAR` in hooks, never `${VAR}`: Backrest reserves `${...}` for
+  its own expansion.
+
+Once Backrest has started in external mode, it refuses to start without the file. Going back
+means editing `config.json` in the `backrest_backrest_config` volume by hand.
 
 ## Container paths
 
@@ -108,73 +118,61 @@ sudo chmod 600 ~/.backrest-ssh/*
 
 Then run `nova recreate backup backrest` so the container picks up the mount.
 
-### 3. Backrest UI → Add Repo
+### 3. Repo password (host)
 
-- **Name:** `desktop`. **URI:** `sftp:desktop:/nova` (relative to the chroot `D:\Backups`).
-- **Password:** generate a long one, and store it in the password manager **outside nova**.
-  Without it the repo cannot be read.
-- **Auto Unlock:** on (only Backrest uses this repo).
-- **Prune:** monthly, max unused 10%. **Check:** monthly, read 5% of data. If the desktop is
-  off at that moment the run is cancelled, and it happens again the next month.
-- **Hook** (on the repo, so it covers every plan): type *Command*; conditions
-  `SNAPSHOT_START`, `PRUNE_START`, `CHECK_START`; error behavior **Cancel**:
-  ```
-  nc -z -w 5 192.168.1.50 22
-  ```
-  Test it once in a container shell (Arcane → backrest → shell). If `nc` is missing, use
-  `bash -c '</dev/tcp/192.168.1.50/22'`.
+```bash
+openssl rand -base64 32 | sudo tee ~/.backrest-ssh/restic-password >/dev/null
+sudo chmod 600 ~/.backrest-ssh/restic-password
+sudo cat ~/.backrest-ssh/restic-password   # copy into the password manager
+```
+Store it in the password manager **outside nova**. Without it the repo cannot be read, and a
+copy that only exists on nova is lost along with nova.
 
-### 4. Staleness alert (Uptime-Kuma)
+### 4. Staleness monitors (Uptime-Kuma)
 
 Create two **Push** monitors: `backrest server-config` and `backrest immich`. Set the
-heartbeat interval to 259200 s (3 days), retries 0, with your usual notifications. In each
-plan add a hook: type *Command*, condition `SNAPSHOT_SUCCESS`:
+heartbeat interval to 259200 s (3 days), retries 0, with your usual notifications. Put each
+push token (the part after `/api/push/`) in the host `.env` as
+`BACKREST_KUMA_TOKEN_SERVER_CONFIG` and `BACKREST_KUMA_TOKEN_IMMICH`. Also set
+`BACKREST_DESKTOP_HOST` to the desktop's IP.
+
+### 5. Validate, then deploy
+
+From the host's `nova-config` checkout:
+```bash
+docker run --rm --entrypoint /backrest \
+  -v "$PWD/backup/backrest:/cfg:ro" -v ~/.backrest-ssh:/root/.ssh:ro \
+  garethgeorge/backrest:latest --validate-config --external-config /cfg/config.json
+nova recreate backup backrest
 ```
-curl -fsS -m 10 "http://uptime-kuma:3001/api/push/<TOKEN>?status=up&msg=OK"
-```
-Backrest and Uptime-Kuma share `traefik_default`, so the container name resolves.
+If `--external-config` is an unknown flag, the image is too old for external config mode:
+update it first. After the first run, check in a container shell (Arcane → backrest →
+shell) that `nc -z -w 5 $BACKREST_DESKTOP_HOST 22; echo $?` prints `0` while the desktop is
+on. If `nc` is missing, change the hook to `bash -c '</dev/tcp/'"$BACKREST_DESKTOP_HOST"'/22'`.
 
 ## Plans
 
-All plans use repo `desktop`, with schedule **cron `0 */2 * * *`** and retention
-`keep-daily 7, keep-weekly 4, keep-monthly 12`. Backrest runs one operation per repo at a
-time, so the two plans queue rather than collide.
+Defined in `backup/backrest/config.json`; this section explains the choices behind it. All
+plans use repo `desktop`, run every 2 h (`server-config` on the hour, `immich` at :30), and
+keep 7 daily, 4 weekly and 12 monthly snapshots. Backrest runs one operation per repo at a
+time, so the plans queue rather than collide. The repo prunes on the 1st of each month
+(max 10% unused) and checks 5% of data on the 15th.
 
 ### `server-config`
 Everything needed to rebuild nova on a new server.
 
-Paths:
-- `/nova-config` (the `.env` file, Authelia users, Homepage/Kometa/Traefik bind configs)
-- `/volumes`
-- `/hd1/plex_config/plex_config/_data` (Plex DB + prefs; not a Docker volume)
-- `/home/docker` (music-assistant data and other bind dirs)
-
-Excludes (regenerable, or live databases that are inconsistent when copied as files). The
-long line is the anonymous-volume pattern (exactly 64 hex characters):
-```
-/nova-config/logs
-/volumes/backrest_backrest_cache
-/volumes/arcane-rustic-cache
-/volumes/immich_immich-ml-model-cache
-/volumes/movienight_db
-/volumes/movienight_test_db
-/volumes/[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]
-/volumes/metadata.db
-/volumes/backingFsBlockDev
-**/Plex Media Server/Cache
-**/Plex Media Server/Media
-**/Plex Media Server/Logs
-**/Plex Media Server/Crash Reports
-**/logs/*.txt
-```
+Backs up `/nova-config` (`.env`, Authelia users, bind-mounted configs), `/volumes`, Plex's
+DB and prefs (`/hd1/plex_config/...`, not a Docker volume) and `/home/docker`. It excludes
+what can be regenerated (caches, logs, Plex Cache/Media) and live Postgres dirs
+(`movienight_db`), which are inconsistent when copied as files. The long exclude matches
+anonymous volumes (exactly 64 hex characters).
 
 Other SQLite DBs in volumes (arr apps, Uptime-Kuma, Actual, HA) are small and mostly idle.
 Files copied from them are usually fine, and the arr apps also keep their own zip backups
 inside their volumes.
 
 ### `immich`
-Paths: `/hd3/immich_data`
-Excludes: `/hd3/immich_data/thumbs`, `/hd3/immich_data/encoded-video`
+`/hd3/immich_data`, minus `thumbs/` and `encoded-video/` (Immich regenerates both).
 
 The Immich DB is **not** copied as files. `/home/immich-app/postgres` is a live Postgres dir.
 Immich writes nightly `pg_dump`s to `immich_data/backups/` (Administration → Settings →

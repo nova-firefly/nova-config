@@ -1,0 +1,97 @@
+{
+  "instance": "nova-backrest",
+  "auth": {
+    "disabled": true
+  },
+  "repos": [
+    {
+      "id": "desktop",
+      "uri": "sftp:desktop:/nova",
+      "password": "${file:/root/.ssh/restic-password}",
+      "autoInitialize": true,
+      "autoUnlock": true,
+      "prunePolicy": {
+        "schedule": { "cron": "0 3 1 * *", "clock": "CLOCK_LOCAL" },
+        "maxUnusedPercent": 10
+      },
+      "checkPolicy": {
+        "schedule": { "cron": "0 5 15 * *", "clock": "CLOCK_LOCAL" },
+        "readDataSubsetPercent": 5
+      },
+      "hooks": [
+        {
+          "conditions": [
+            "CONDITION_SNAPSHOT_START",
+            "CONDITION_PRUNE_START",
+            "CONDITION_CHECK_START"
+          ],
+          "onError": "ON_ERROR_CANCEL",
+          "actionCommand": {
+            "command": "nc -z -w 5 \"$BACKREST_DESKTOP_HOST\" 22"
+          }
+        }
+      ]
+    }
+  ],
+  "plans": [
+    {
+      "id": "server-config",
+      "repo": "desktop",
+      "paths": [
+        "/nova-config",
+        "/volumes",
+        "/hd1/plex_config/plex_config/_data",
+        "/home/docker"
+      ],
+      "excludes": [
+        "/nova-config/logs",
+        "/volumes/backrest_backrest_cache",
+        "/volumes/arcane-rustic-cache",
+        "/volumes/immich_immich-ml-model-cache",
+        "/volumes/movienight_db",
+        "/volumes/movienight_test_db",
+        "/volumes/[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f]",
+        "/volumes/metadata.db",
+        "/volumes/backingFsBlockDev",
+        "**/Plex Media Server/Cache",
+        "**/Plex Media Server/Media",
+        "**/Plex Media Server/Logs",
+        "**/Plex Media Server/Crash Reports",
+        "**/logs/*.txt"
+      ],
+      "schedule": { "cron": "0 */2 * * *", "clock": "CLOCK_LOCAL" },
+      "retention": {
+        "policyTimeBucketed": { "daily": 7, "weekly": 4, "monthly": 12 }
+      },
+      "hooks": [
+        {
+          "conditions": ["CONDITION_SNAPSHOT_SUCCESS"],
+          "actionCommand": {
+            "command": "curl -fsS -m 10 \"http://uptime-kuma:3001/api/push/$BACKREST_KUMA_TOKEN_SERVER_CONFIG?status=up&msg=OK\""
+          }
+        }
+      ]
+    },
+    {
+      "id": "immich",
+      "repo": "desktop",
+      "paths": ["/hd3/immich_data"],
+      "excludes": [
+        "/hd3/immich_data/thumbs",
+        "/hd3/immich_data/encoded-video"
+      ],
+      "schedule": { "cron": "30 */2 * * *", "clock": "CLOCK_LOCAL" },
+      "retention": {
+        "policyTimeBucketed": { "daily": 7, "weekly": 4, "monthly": 12 }
+      },
+      "hooks": [
+        {
+          "conditions": ["CONDITION_SNAPSHOT_SUCCESS"],
+          "actionCommand": {
+            "command": "curl -fsS -m 10 \"http://uptime-kuma:3001/api/push/$BACKREST_KUMA_TOKEN_IMMICH?status=up&msg=OK\""
+          }
+        }
+      ]
+    }
+  ]
+}
