@@ -71,15 +71,14 @@ Shared across stacks: `TZ`, `PUID`, `PGID`, `NOVA_HOSTNAME`, `NOVA_DOMAIN`
 
 Stack-specific vars documented in `.env.example` and `context/stacks.md`.
 
-The single source of truth is the root `.env`. Each stack dir has a `.env -> ../.env` symlink so that running `docker compose` from inside a stack dir (Dockge does this) picks up the same vars.
+The single source of truth is the root `.env`. Each stack dir has a `.env -> ../.env` symlink so that running `docker compose` from inside a stack dir picks up the same vars.
 
 ## Stack management interfaces
 
-Three ways to manage stacks (overlapping but complementary):
+Two ways to manage stacks:
 
 - **`nova.sh` CLI** — scripted/CI ops, init, reconcile, orphans, batch all-stacks, ntfy notifications.
-- **Dockge** at `dockge.${NOVA_DOMAIN}` — mobile-friendly per-stack UI: start/stop/restart/recreate, edit `compose.yaml` on disk, tail logs.
-- **Arcane** at `arcane.${NOVA_DOMAIN}` — per-container UI; finer-grained than Dockge.
+- **Arcane** at `arcane.${NOVA_DOMAIN}` — container UI: start/stop/restart/recreate, logs. (Dockge was retired Dec 2026: editing compose files on the host bypasses git.)
 
 Every `nova.sh` run (except `logs` and `config`) is teed to `logs/nova-YYYY-MM-DD.log`, with
 `logs/current.log` symlinked to today's file and files older than 14 days pruned. The dev
