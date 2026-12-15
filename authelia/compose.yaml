@@ -80,7 +80,7 @@ services:
       homepage.name: "Authelia"
       homepage.icon: "authelia.svg"
       homepage.href: "https://auth.${NOVA_DOMAIN}"
-      homepage.description: "Authentication Portal"
+      homepage.description: "SSO"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "discord.notify"

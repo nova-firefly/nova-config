@@ -57,7 +57,7 @@ services:
       homepage.name: "Strava → Hevy"
       homepage.icon: "strava.svg"
       homepage.href: "https://strava-hevy.${NOVA_DOMAIN}"
-      homepage.description: "Always-on Strava → Hevy import"
+      homepage.description: "Workout sync"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "docker.local,discord.notify"
