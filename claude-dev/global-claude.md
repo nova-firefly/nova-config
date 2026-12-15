@@ -108,7 +108,7 @@ ls /mnt/volumes/
 ```
 
 Volume names are exactly as shown by `docker volume ls`. Stack-scoped volumes are prefixed
-with their compose project name (e.g. `infra_dockge_data`, `tools_actual_data`).
+with their compose project name (e.g. `infra_arcane_data`, `tools_actual_data`).
 
 This is useful for inspecting application logs, config files, and on-disk state directly,
 since `docker exec` is blocked by the socket proxy.
