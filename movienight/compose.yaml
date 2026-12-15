@@ -119,7 +119,7 @@ services:
       homepage.name: "MovieNight"
       homepage.icon: "mdi-popcorn"
       homepage.href: "https://movienight.${NOVA_DOMAIN}"
-      homepage.description: "Movie Suggestion App"
+      homepage.description: "Movie picks"
       # Private GHCR package: WUD gets 401 without a PAT. CI (runner-movienight)
       # deploys on every push, so WUD watching it was only a redundant drift alarm.
       wud.watch: "false"

@@ -57,6 +57,8 @@ Reference for consistent patterns when editing compose files or adding new servi
 - Icon format: `name.svg` or `name.png` (see https://gethomepage.dev/latest/configs/services/#icons)
 - MDI icons: `mdi-iconname` (e.g. `mdi-popcorn`) — emoji icons (`emoji-🍿`) are NOT supported in homepage v1.10+
 - `homepage.href` should use `https://` for externally-facing URLs
+- **Only services with a web UI get homepage labels.** Sidecars, APIs and headless workers (AutoKuma, Actual MCP, DB containers) stay off the dashboard.
+- Keep `homepage.description` to 1–3 words ("Subtitles", "Web terminal") so cards stay one line and more fit per screen. Status is a dot globally (`statusStyle: dot` in `settings.yaml`).
 
 ### WUD Labels
 - `wud.watch: "true"` — enable update watching
@@ -376,11 +378,10 @@ For services used occasionally (photo tools, ad-hoc utilities), Sablier stops th
 4. Add Homepage tile hints so the sleeping state reads as "idle" instead of "broken":
 
    ```yaml
-   homepage.description: "<short desc> — on-demand · click to wake"
-   homepage.statusStyle: "dot"
+   homepage.description: "<short desc> · on-demand"
    ```
 
-   Homepage's docker provider (`homepage/docker.yaml` → `socket-proxy`) already surfaces container state — a green dot when running, a red dot when Sablier has stopped it. The `on-demand · click to wake` suffix tells users a red dot means "idle" rather than "down". Clicking the tile navigates to the URL and Traefik/Sablier handle the wake via the ghost loading page — no separate button needed.
+   Homepage's docker provider (`homepage/docker.yaml` → `socket-proxy`) already surfaces container state — a green dot when running, a red dot when Sablier has stopped it. The `on-demand` suffix tells users a red dot means "idle" rather than "down". Clicking the tile navigates to the URL and Traefik/Sablier handle the wake via the ghost loading page — no separate button needed.
 
 5. Verify: hit the URL after a fresh boot, cancel any active session (or wait 60m), then hit again — you should see the ghost loading theme, then the app. Homepage's tile dot should flip red while asleep and green after the wake.
 

@@ -121,7 +121,7 @@ services:
       homepage.name: "AdGuard Home"
       homepage.icon: "adguard-home.svg"
       homepage.href: "https://dns.${NOVA_DOMAIN}"
-      homepage.description: "Local DNS resolver for *.nova + ad blocking"
+      homepage.description: "DNS + ad block"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "discord.notify"

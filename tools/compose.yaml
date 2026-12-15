@@ -41,8 +41,7 @@ services:
       homepage.name: "Stirling PDF"
       homepage.icon: "stirling-pdf.svg"
       homepage.href: "http://stirling-pdf.${NOVA_DOMAIN}"
-      homepage.description: "PDF Manipulation — on-demand · click to wake"
-      homepage.statusStyle: "dot"
+      homepage.description: "PDF tools · on-demand"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "docker.local,discord.notify"
@@ -80,7 +79,7 @@ services:
       homepage.name: "Actual Budget"
       homepage.icon: "actual-budget.svg"
       homepage.href: "https://actual.${NOVA_DOMAIN}"
-      homepage.description: "Budgeting"
+      homepage.description: "Budget"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "docker.local,discord.notify"
@@ -147,11 +146,6 @@ services:
       # responses by default, so the SSE stream passes through intact).
       traefik.http.routers.actual-mcp.middlewares: "actual-mcp-sse@file"
       traefik.http.services.actual-mcp.loadbalancer.server.port: "3000"
-      homepage.group: "Tools"
-      homepage.name: "Actual Budget MCP"
-      homepage.icon: "actual-budget.svg"
-      homepage.href: "https://actual-mcp.${NOVA_DOMAIN}"
-      homepage.description: "Actual Budget MCP connector (SSE)"
       # Pinned version tag → let WUD notify on a new upstream release (semver tag
       # watch). No digest watch: we deliberately track versioned tags for
       # financial data, and deploy new versions by hand after review.
@@ -188,7 +182,7 @@ services:
       homepage.name: "ntfy"
       homepage.icon: "ntfy.svg"
       homepage.href: "https://ntfy.${NOVA_DOMAIN}"
-      homepage.description: "Push Notifications"
+      homepage.description: "Notifications"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "docker.local,discord.notify"
@@ -238,10 +232,7 @@ services:
       homepage.name: "SnapOtter"
       homepage.icon: "mdi-image-edit"
       homepage.href: "https://snapotter.${NOVA_DOMAIN}"
-      homepage.description: "Image manipulation — on-demand · click to wake"
-      # Green dot = running, red dot = sleeping (Sablier stopped it). See
-      # patterns.md "On-Demand Container Spin-Up (Sablier)".
-      homepage.statusStyle: "dot"
+      homepage.description: "Image tools · on-demand"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "docker.local,discord.notify"
@@ -302,7 +293,7 @@ services:
       homepage.name: "Shell"
       homepage.icon: "mdi-console-line"
       homepage.href: "https://shell.${NOVA_DOMAIN}"
-      homepage.description: "Browser terminal (Authelia + sshd)"
+      homepage.description: "Web terminal"
       wud.watch: "false"  # locally-built image; rebuild via `./nova.sh recreate tools shell`
     mem_limit: "128m"
     networks:
@@ -340,7 +331,7 @@ services:
       homepage.name: "Uptime Kuma"
       homepage.icon: "uptime-kuma.svg"
       homepage.href: "https://status.${NOVA_DOMAIN}"
-      homepage.description: "Service Uptime Monitoring"
+      homepage.description: "Uptime"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "docker.local,discord.notify"
@@ -438,10 +429,6 @@ services:
       kuma.nova-uptime.notification.name: "ntfy (nova)"
       kuma.nova-uptime.notification.active: "true"
       kuma.nova-uptime.notification.config: '{"type": "ntfy", "ntfyserverurl": "http://ntfy", "ntfytopic": "nova-uptime", "ntfyPriority": 4, "ntfyAuthenticationMethod": "none"}'
-      homepage.group: "Infrastructure"
-      homepage.name: "AutoKuma"
-      homepage.icon: "uptime-kuma.svg"
-      homepage.description: "Builds Uptime Kuma monitors from kuma.* labels"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "docker.local,discord.notify"

@@ -40,7 +40,7 @@ services:
       homepage.name: "Backrest"
       homepage.icon: "backrest.png"
       homepage.href: "http://backrest.${NOVA_DOMAIN}"
-      homepage.description: "Backup Management"
+      homepage.description: "Backups"
       wud.watch: "true"
       wud.watch.digest: "true"
       wud.trigger.include: "discord.notify"

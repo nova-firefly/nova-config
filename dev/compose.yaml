@@ -94,7 +94,7 @@ services:
       homepage.name: "Claude Dev"
       homepage.icon: "mdi-robot"
       homepage.href: "https://claude.ai/code"
-      homepage.description: "Claude Code Remote Control on nova"
+      homepage.description: "Claude Code"
       wud.watch: "false"  # locally-built image; rebuild via `./nova.sh recreate dev claude-dev`
     networks:
       - "traefik_default"
