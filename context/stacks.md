@@ -30,10 +30,10 @@ All stacks managed via `./nova.sh` (or via the Dockge UI at `dockge.${NOVA_DOMAI
 |---------|-------|---------|-----|-------|
 | traefik | traefik:v3.6 | 80, 443 | traefik.NOVA_DOMAIN | Wildcard TLS via DuckDNS DNS-01 challenge |
 | homepage | ghcr.io/gethomepage/homepage | 3000 | home.NOVA_DOMAIN | Dashboard; reads Docker labels + `../homepage/` config (root-level dir). Also reachable from the LAN at the same URL via the `dns` stack's DNS rewrite — no separate local dashboard needed. |
-| arcane | ghcr.io/getarcaneapp/arcane | 3552 | arcane.NOVA_DOMAIN | Container management UI (per-container) |
+| arcane | ghcr.io/getarcaneapp/arcane | 3552 | arcane.NOVA_DOMAIN | Container management UI (per-container). **On-demand via Sablier** (group `arcane`, 60m idle). |
 | dockge | louislam/dockge:1 | 5001 | dockge.NOVA_DOMAIN | Compose stack manager (per-stack); mobile-friendly; reads/writes `<stack>/compose.yaml` on disk via **identity-mapped** `${NOVA_CONFIG_PATH}:${NOVA_CONFIG_PATH}` mount (host path = in-container path) so `../foo` bind-mounts in stack files resolve identically inside Dockge and on the host |
 | duckdns | ghcr.io/linuxserver/duckdns | — | — | Dynamic DNS updater |
-| glances | nicolargo/glances:latest-full | 61208 (host) | glances.NOVA_DOMAIN | System monitor, host-level only (5s refresh, containers plugin disabled; use Beszel for per-container); host network mode → routed via traefik/dynamic.yaml |
+| glances | nicolargo/glances:latest-full | 61208 (host) | glances.NOVA_DOMAIN | System monitor, host-level only (5s refresh, containers plugin disabled; use Beszel for per-container); host network mode → routed via traefik/dynamic.yaml. **On-demand via Sablier** (group `glances`, 60m idle) — `sablier-glances` sits on its file-provider router. |
 | beszel | henrygd/beszel:latest | 127.0.0.1:8091 → 8090 | beszel.NOVA_DOMAIN | Monitoring hub with CPU/memory/network **history** for host + every container (Glances is live-only). Behind Authelia; `DISABLE_SSH=true`. Volume `beszel_data` |
 | beszel-agent | henrygd/beszel-agent-nvidia:latest | — (host network, unix-socket listener) | — | **GPU (GTX 970)** via NVIDIA toolkit reservation + explicit `/dev/nvidia*` nodes. **Also does S.M.A.R.T. (replaced Scrutiny)**: the 4 SATA drives are passed in by `/dev/disk/by-id/wwn-…` with `SYS_RAWIO`; failures alert via ntfy `nova-hardware` (see patterns.md → Alert Channels). Connects to the hub over WebSocket at `127.0.0.1:8091` (bypasses Authelia). Reads Docker via `socket-proxy` (`DOCKER_HOST=tcp://127.0.0.1:2375`). Needs `BESZEL_AGENT_KEY` + `BESZEL_AGENT_TOKEN` from the hub UI; restart-loops until set. Volume `beszel_agent_data` |
 | volume-sharer | gdiepen/volume-sharer | 139, 445 (host) | — | Samba share of Docker volumes |
@@ -169,7 +169,7 @@ docker volume create authelia_data && docker volume create authelia_redis
 | internal-webhook | local build (`../internal-webhook/`) | 9000 (internal only) | — | Internal webhook server for container-to-container triggers; only reachable from `internal_webhook` internal Docker network; currently handles `/kometa/trigger` |
 | gluetun | qmcgaw/gluetun | 8090 | qbittorrent.NOVA_DOMAIN | Mullvad WireGuard VPN gateway; Traefik routes qBittorrent through it |
 | qbittorrent | ghcr.io/linuxserver/qbittorrent | (via gluetun) 8090 | qbittorrent.NOVA_DOMAIN | Torrent client; `network_mode: service:gluetun`; WebUI on 8090 (WEBUI_PORT=8090) |
-| metube | ghcr.io/alexta69/metube | 8081 (no host port) | metube.NOVA_DOMAIN | yt-dlp web UI behind Authelia, for films free on YouTube. Saves to `/srv/downloads/metube`, which Radarr sees as `/metube` for Manual Import. YouTube "Free with ads" titles are DRM-locked and won't download |
+| metube | ghcr.io/alexta69/metube | 8081 (no host port) | metube.NOVA_DOMAIN | yt-dlp web UI behind Authelia, for films free on YouTube. Saves to `/srv/downloads/metube`, which Radarr sees as `/metube` for Manual Import. YouTube "Free with ads" titles are DRM-locked and won't download. **On-demand via Sablier** (group `metube`, **3h** idle so queued downloads finish after the tab closes); no Kuma monitor. |
 | decluttarr | ghcr.io/manimatter/decluttarr | — | — | Auto-cleans stalled / failed / slow downloads from *arr queues; config in `../decluttarr/config.yaml` (root-level dir); no UI |
 | recyclarr | ghcr.io/recyclarr/recyclarr:8 (no `:latest` upstream) | — | — | Syncs TRaSH Guides quality profiles + custom formats to Sonarr & Radarr; config in `../recyclarr/recyclarr.yml`; cron via `CRON_SCHEDULE` (default 04:00 daily); no UI |
 
@@ -519,7 +519,7 @@ Routes for host-mode services that Docker provider can't discover, plus global m
 - `glances.NOVA_DOMAIN` → `host.docker.internal:61208` (Glances) — protected by `authelia@file`
 - `dns.NOVA_DOMAIN` → `host.docker.internal:3001` (AdGuard Home, `adguard-local` service) — protected by `authelia@file`; host-networked for the port-53/embedded-DNS reason in the `dns` stack section above
 - `authelia` middleware — forwardAuth to `http://authelia:9091/api/authz/forward-auth`
-- Per-service `sablier-<service>` middlewares — one per on-demand container for independent wake/sleep lifecycles: `sablier-stirling-pdf`, `sablier-snapotter`, `sablier-immich-power-tools`, `sablier-homescreen-hero`
+- Per-service `sablier-<service>` middlewares — one per on-demand container for independent wake/sleep lifecycles: `sablier-stirling-pdf`, `sablier-snapotter`, `sablier-immich-power-tools`, `sablier-homescreen-hero`, `sablier-arcane`, `sablier-glances`, `sablier-metube`
 - `actual-mcp-sse` middleware — rate limit for the public Actual Budget MCP (SSE) route (not behind Authelia; bearer-token auth). See `context/actual-mcp.md`.
 - `sablier-movienight-test` middleware — intentional shared group: frontend + backend wake together (the app is unusable without both)
 

@@ -391,13 +391,17 @@ services:
       start_period: 30s
     image: "ghcr.io/alexta69/metube:latest"
     labels:
-      kuma.__health: '"MeTube", "http://metube:8081/"'
+      # No kuma.__health: Sablier stops it when idle, which would page as "down".
       traefik.enable: "true"
+      traefik.docker.allownonrunning: "true"
       traefik.http.routers.metube.rule: "Host(`metube.${NOVA_DOMAIN}`)"
       traefik.http.routers.metube.entrypoints: "websecure"
       traefik.http.routers.metube.tls: "true"
-      traefik.http.routers.metube.middlewares: "authelia@file"
+      traefik.http.routers.metube.middlewares: "authelia@file,sablier-metube@file"
       traefik.http.services.metube.loadbalancer.server.port: "8081"
+      sablier.enable: "true"
+      sablier.group: "metube"
+      homepage.id: "ondemand-metube"
       homepage.group: "Downloads"
       homepage.name: "MeTube"
       homepage.icon: "metube.png"
