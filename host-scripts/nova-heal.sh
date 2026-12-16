@@ -25,13 +25,25 @@ NTFY_TOPIC="${NTFY_TOPIC:-}"
 
 log() { echo "[$(date '+%Y-%m-%d %H:%M:%S')] [nova-heal] $*"; }
 
-# Ensure we are on the main branch before healing — skip if on a feature branch
-# to avoid applying in-progress / uncommitted config changes to production stacks.
-CURRENT_BRANCH=$(git -C "${NOVA_CONFIG_DIR}" rev-parse --abbrev-ref HEAD 2>/dev/null || echo "unknown")
-if [[ "${CURRENT_BRANCH}" != "main" && "${CURRENT_BRANCH}" != "master" ]]; then
-  log "Skipping heal — nova-config is on branch '${CURRENT_BRANCH}', not main/master"
-  exit 0
-fi
+# Runs that stop before nova.sh would otherwise reach only the journal, which
+# claude-dev cannot read. Append them to nova.sh's run log (/mnt/nova-logs there)
+# in the same bracketed format. Best-effort: never fail the run over logging.
+# Usage: nova_log <rc> <message>
+nova_log() {
+  local rc="$1" msg="$2"
+  local name="nova-$(date +%F).log"
+  local f="${NOVA_CONFIG_DIR}/logs/${name}"
+  # Same as nova.sh: 0666 so root (timers) and the host user can both append,
+  # and keep current.log pointing at today's file.
+  mkdir -p "${NOVA_CONFIG_DIR}/logs" 2>/dev/null || true
+  touch "$f" 2>/dev/null && chmod 0666 "$f" 2>/dev/null || true
+  ln -sfn "$name" "${NOVA_CONFIG_DIR}/logs/current.log" 2>/dev/null || true
+  {
+    echo "===== $(date '+%F %T') nova-heal.sh (pid $$, user $(id -un)) ====="
+    echo "$msg"
+    echo "===== exit rc=${rc} ($(date '+%F %T')) ====="
+  } >>"$f" 2>/dev/null || true
+}
 
 ntfy() {
   local title="$1" body="$2" tags="$3" priority="${4:-default}"
@@ -44,6 +56,26 @@ ntfy() {
     "https://ntfy.${NOVA_DOMAIN}/${NTFY_TOPIC}" \
     >/dev/null 2>&1 || true
 }
+
+# Ensure we are on the main branch before healing — skip if on a feature branch
+# to avoid applying in-progress / uncommitted config changes to production stacks.
+# safe.directory, scoped to this one call: the timer runs as root but the repo is
+# owned by the host user, and git >= 2.35.2 refuses such repos. That made the
+# lookup fail, read as branch "unknown", and every heal skipped silently.
+if ! CURRENT_BRANCH=$(git -c safe.directory="${NOVA_CONFIG_DIR}" -C "${NOVA_CONFIG_DIR}" \
+    rev-parse --abbrev-ref HEAD 2>&1); then
+  log "FAILED — cannot read nova-config branch: ${CURRENT_BRANCH}"
+  nova_log 1 "nova-heal: FAILED — cannot read nova-config branch: ${CURRENT_BRANCH}"
+  ntfy "Nova Heal FAILED" \
+    "Cannot read nova-config branch, heal did not run: ${CURRENT_BRANCH}" \
+    "rotating_light" "high"
+  exit 1
+fi
+if [[ "${CURRENT_BRANCH}" != "main" && "${CURRENT_BRANCH}" != "master" ]]; then
+  log "Skipping heal — nova-config is on branch '${CURRENT_BRANCH}', not main/master"
+  nova_log 0 "nova-heal: skipped — nova-config is on branch '${CURRENT_BRANCH}', not main/master"
+  exit 0
+fi
 
 TMPLOG=$(mktemp)
 trap 'rm -f "${TMPLOG}"' EXIT
