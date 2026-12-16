@@ -61,18 +61,20 @@ set -o pipefail
 if [[ ${RC} -ne 0 ]]; then
   log "FAILED (exit ${RC})"
   ntfy "Nova Heal FAILED" \
-    "nova.sh up exited ${RC} at $(date '+%Y-%m-%d %H:%M:%S') — check: journalctl -u nova-heal" \
+    "nova.sh heal exited ${RC} at $(date '+%Y-%m-%d %H:%M:%S') — check: journalctl -u nova-heal" \
     "rotating_light" "high"
   exit ${RC}
 fi
 
 # docker compose up -d output marks acted-on containers as "Started" or "Created".
-# Containers already running show "Running" — those we ignore.
-HEALED=$(grep -E '\s+(Started|Created)\s*$' "${TMPLOG}" | sed 's/^[[:space:]]*//' || true)
+# Containers already running show "Running" — those we ignore. A stopped container
+# prints both "Created" and "Started", so de-dupe by name or every one counts twice.
+HEALED=$(grep -E '^[[:space:]]*Container [^[:space:]]+[[:space:]]+(Started|Created)[[:space:]]*$' "${TMPLOG}" \
+  | awk '{print $2}' | sort -u || true)
 
 if [[ -n "${HEALED}" ]]; then
   COUNT=$(echo "${HEALED}" | wc -l | tr -d ' ')
-  NAMES=$(echo "${HEALED}" | awk '{print $2}' | head -10 | tr '\n' ', ' | sed 's/,$//')
+  NAMES=$(echo "${HEALED}" | head -10 | paste -sd, - | sed 's/,/, /g')
   log "Recovered ${COUNT} container(s): ${NAMES}"
   ntfy "Nova Heal — ${COUNT} container(s) recovered" \
     "${NAMES}" \

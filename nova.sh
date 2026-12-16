@@ -15,9 +15,11 @@
 #   config    Validate compose files
 #   restart   Restart stack or single service (picks up config changes, no pull/rebuild)
 #   orphans   Find all containers (running + stopped) not defined in any stack and offer to remove them
-#   reconcile Check all stacks for missing containers and recreate them (self-healing)
-#   heal      Like `up --no-recreate` but skips services labelled sablier.enable=true
-#             (Sablier idle-stops those; heal must not fight it). Used by nova-heal timer.
+#   reconcile Recreate containers that are missing (not just stopped). Acts only on the
+#             missing services; a missing Sablier app is created but left stopped.
+#   heal      Like `up --no-recreate` but skips sleeping apps (sablier.enable=true, which
+#             Sablier idle-stops) and one-shots (restart: "no", exit 0 when done) so it
+#             never fights Sablier or re-runs finished jobs. Used by nova-heal timer.
 #             A failing stack does not stop the run — the rest are still healed and
 #             the command exits 1 at the end, naming the failures.
 #
@@ -35,7 +37,7 @@
 #   ./nova.sh update infra          # Pull + restart infra stack
 #   ./nova.sh recreate dev          # Full rebuild and restart dev stack
 #   ./nova.sh recreate infra beszel    # Recreate only the beszel service in infra
-#   ./nova.sh health                # Show unhealthy/starting containers
+#   ./nova.sh health                # Show unhealthy/starting containers + host-script DRIFT
 #   ./nova.sh orphans               # Find and optionally remove containers no longer in config
 #   ./nova.sh reconcile             # Detect + recreate any missing containers across all stacks
 #   ./nova.sh heal                  # Start missing/stopped containers, but leave Sablier idle-stops alone
@@ -144,6 +146,44 @@ get_sablier_services() {
     /^  [a-zA-Z0-9_-]+:$/ { name=$1; sub(":$","",name); current=name }
     /sablier\.enable: *"?true"?/ { print current }
   ' "$file" | sort -u
+}
+
+# --- Return one-shot services (restart: "no") in a compose file ---
+# These run a job and exit 0 (e.g. gaming/minecraft-extensions). `heal` must not
+# start them: an exited one-shot is finished, not crashed, and re-running it every
+# timer tick showed up as a phantom "recovered" container.
+
+get_oneshot_services() {
+  local file="$1"
+  awk '
+    /^  [a-zA-Z0-9_-]+:$/ { name=$1; sub(":$","",name); current=name }
+    /^    restart: *"?no"?[[:space:]]*$/ { print current }
+  ' "$file" | sort -u
+}
+
+# --- Warn when the installed host-scripts copies differ from this checkout ---
+# The timers run /usr/local/bin copies that the install-*.sh scripts render once.
+# A stale nova-heal.sh kept running plain `nova.sh up` for weeks after `heal`
+# existed, waking every Sablier app each tick. Prints nothing when all match or
+# the units aren't installed.
+
+check_host_script_drift() {
+  local repo_dir
+  repo_dir="$(pwd)"
+  local pair src dst
+  for pair in \
+    "host-scripts/nova-heal.sh:/usr/local/bin/nova-heal.sh" \
+    "host-scripts/nova-heal.service:/etc/systemd/system/nova-heal.service" \
+    "host-scripts/nova-heal.timer:/etc/systemd/system/nova-heal.timer" \
+    "host-scripts/nova-reconcile.sh:/usr/local/bin/nova-reconcile.sh" \
+    "host-scripts/nova-reconcile.service:/etc/systemd/system/nova-reconcile.service" \
+    "host-scripts/nova-reconcile.timer:/etc/systemd/system/nova-reconcile.timer"; do
+    src="${pair%%:*}"; dst="${pair#*:}"
+    [[ -f "$src" && -f "$dst" ]] || continue
+    if ! cmp -s <(sed "s|@NOVA_CONFIG_DIR@|${repo_dir}|g" "$src") "$dst"; then
+      echo "DRIFT: ${dst} differs from ${src} — rerun its host-scripts/install-*.sh"
+    fi
+  done
 }
 
 # --- Collect all container_name values defined across every stack file ---
@@ -442,6 +482,7 @@ case "$CMD" in
     [[ -n "$unhealthy" ]] && echo "UNHEALTHY: $unhealthy"
     [[ -n "$starting"  ]] && echo "STARTING:  $starting"
     [[ -z "$unhealthy" && -z "$starting" ]] && echo "All containers with healthchecks are healthy."
+    check_host_script_drift
     ;;
 
   orphans)
@@ -500,22 +541,25 @@ case "$CMD" in
       file="${s}/compose.yaml"
       [[ -f "$file" ]] || continue
 
-      mapfile -t sablier_svcs < <(get_sablier_services "$file")
+      # Skip sleeping apps (Sablier idle-stops them) and one-shots (exit 0 when done).
+      mapfile -t skip_svcs < <({ get_sablier_services "$file"; get_oneshot_services "$file"; } | sort -u)
       mapfile -t all_svcs < <(docker compose -f "$file" config --services 2>/dev/null || true)
       [[ ${#all_svcs[@]} -eq 0 ]] && continue
 
       keep=()
+      skipped=()
       for svc in "${all_svcs[@]}"; do
         skip=0
-        for ss in "${sablier_svcs[@]:-}"; do
+        for ss in "${skip_svcs[@]:-}"; do
           [[ "$svc" == "$ss" ]] && { skip=1; break; }
         done
-        [[ $skip -eq 0 ]] && keep+=("$svc")
+        if [[ $skip -eq 0 ]]; then keep+=("$svc"); else skipped+=("$svc"); fi
       done
 
       [[ ${#keep[@]} -eq 0 ]] && continue
 
       echo "==> $s"
+      [[ ${#skipped[@]} -gt 0 ]] && echo "  [skip] sleeping/one-shot: ${skipped[*]}"
       # if, not a bare call: under `set -e` one broken stack aborts the loop and
       # silently skips every stack after it in ALL_STACKS — a single unpullable
       # image left five stacks unhealed for weeks. Record it and keep going, the
@@ -574,7 +618,31 @@ case "$CMD" in
       if [[ ${#missing_services[@]} -gt 0 ]]; then
         echo "  [MISSING] ${s}: ${missing_services[*]}"
         remove_conflicting_containers "$s"
-        if run_compose up "$s" -d; then
+
+        # Act only on the missing services. A whole-stack `up -d` here also
+        # started every Sablier-stopped app in the stack. A missing sleeping app
+        # is only created (stopped), so Sablier wakes it on the next visit.
+        mapfile -t sablier_svcs < <(get_sablier_services "$file")
+        to_start=()
+        to_create=()
+        for svc in "${missing_services[@]}"; do
+          if printf '%s\n' "${sablier_svcs[@]:-}" | grep -qxF "$svc"; then
+            to_create+=("$svc")
+          else
+            to_start+=("$svc")
+          fi
+        done
+
+        reconcile_ok=1
+        if [[ ${#to_start[@]} -gt 0 ]]; then
+          run_compose up "$s" -d --no-recreate "${to_start[@]}" || reconcile_ok=0
+        fi
+        if [[ ${#to_create[@]} -gt 0 ]]; then
+          echo "  [create] ${s}: ${to_create[*]} (sleeping — left stopped for Sablier)"
+          run_compose create "$s" --no-recreate "${to_create[@]}" || reconcile_ok=0
+        fi
+
+        if [[ $reconcile_ok -eq 1 ]]; then
           recovered_stacks+=("${s}(${missing_services[*]})")
         else
           echo "  [ERROR]   ${s}: compose up -d failed — manual intervention may be needed"

@@ -1,23 +1,14 @@
 #!/usr/bin/env bash
 # nova-reconcile.sh — Self-healing: detect and recreate missing Docker containers.
+# Deployed to /usr/local/bin/ by host-scripts/install-nova-reconcile.sh, which
+# substitutes the real nova-config path below. nova.sh sources its own .env.
 #
-# Deploy:
-#   sudo cp nova-reconcile.sh /usr/local/bin/nova-reconcile.sh
-#   sudo chmod +x /usr/local/bin/nova-reconcile.sh
-#
-# Reads NOVA_CONFIG_PATH from NOVA_ENV_FILE (defaults to ~/nova-config/.env).
-# Override at runtime: NOVA_ENV_FILE=/path/to/.env nova-reconcile.sh
+# The path used to come from NOVA_ENV_FILE=/home/%u/... in the unit, but in a
+# system unit %u is root, so it resolved to /home/root/nova-config and the
+# timer never reached nova.sh.
 
 set -euo pipefail
 
-NOVA_ENV_FILE="${NOVA_ENV_FILE:-${HOME}/nova-config/.env}"
+NOVA_CONFIG_DIR="@NOVA_CONFIG_DIR@"   # substituted at install time
 
-if [[ -f "${NOVA_ENV_FILE}" ]]; then
-  # shellcheck disable=SC1090
-  set -o allexport; source "${NOVA_ENV_FILE}"; set +o allexport
-fi
-
-# NOVA_CONFIG_PATH should be set in .env; defaults to ~/nova-config
-NOVA_DIR="${NOVA_CONFIG_PATH:-${HOME}/nova-config}"
-
-exec "${NOVA_DIR}/nova.sh" reconcile
+exec "${NOVA_CONFIG_DIR}/nova.sh" reconcile
