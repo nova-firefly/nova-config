@@ -188,7 +188,8 @@ Each run is bracketed by markers, so runs are separable when grepping:
 
 This covers **interactive runs and the systemd timers alike** — `nova-heal` (every 3h) and
 `nova-reconcile` (every 15min) both go through `nova.sh`, so their output lands here as well
-as in the journal (which the containers cannot read).
+as in the journal (which the containers cannot read). A timer with **no** entries here never
+reached `nova.sh` at all — check `nova health` for `DRIFT:` and rerun its `install-*.sh`.
 
 Two commands are deliberately **not** logged: `logs` (would follow forever) and `config`
 (prints fully-resolved compose output, i.e. every secret in `.env`).

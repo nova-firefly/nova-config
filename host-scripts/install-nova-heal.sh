@@ -4,6 +4,9 @@
 # Run once as root from anywhere in the nova-config repo:
 #   sudo ./host-scripts/install-nova-heal.sh
 #
+# Rerun it after changing any host-scripts/nova-heal.* file — the timer runs the
+# installed copy, not this checkout. `nova health` prints DRIFT when they differ.
+#
 # What it does:
 #   - Deploys nova-heal.sh (smart wrapper) to /usr/local/bin/
 #   - Installs nova-heal.service + nova-heal.timer to /etc/systemd/system/
