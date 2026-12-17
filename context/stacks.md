@@ -291,7 +291,7 @@ so they survive the udev reapply (NVIDIA's documented workaround). Immediate rec
 
 | Service | Image/Build | Notes |
 |---------|-------------|-------|
-| claude-dev | local build (`../claude-dev`) | One `claude remote-control` server per git repo under `/repos`; gh CLI, Docker CLI. **No ports, no Traefik** — outbound-only |
+| claude-dev | local build (`../claude-dev`) | One `claude remote-control` server per git repo under `/repos`; gh CLI, Docker CLI, read-only Beszel API login (`BESZEL_*`). **No ports, no Traefik** — outbound-only |
 
 **claude-dev** replaced vibe-kanban (removed 2026-09-10, along with vibe-kanban-tools and
 its CI runner). `/repos` still lives on the `vibe-kanban-repos` volume — the name is

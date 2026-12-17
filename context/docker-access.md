@@ -166,6 +166,31 @@ Only `Logs` is mounted, not the whole config tree — the rest holds `Preference
 server token) and the library databases. Note that Plex logs still contain `X-Plex-Token=`
 query strings in request lines; do not paste raw log lines into a chat transcript.
 
+## Beszel API (metric history)
+
+Beszel holds CPU/memory/disk/GPU/temperature history for the host and every container, plus
+alert history. claude-dev reaches the hub directly at `http://beszel:8090` on `traefik_default`,
+so Authelia is not in the path. It logs in as a dedicated **read-only** Beszel user whose
+credentials come from `.env` (`BESZEL_URL`, `BESZEL_EMAIL`, `BESZEL_PASSWORD`).
+
+One-time setup in `https://beszel.<NOVA_DOMAIN>/_/`: Collections → users → new record
+(verified, role `readonly`), then Collections → systems → `nova` → add the user to `users`.
+Beszel only returns systems the user is listed on.
+
+```bash
+T=$(curl -s "$BESZEL_URL/api/collections/users/auth-with-password" \
+  -H 'content-type: application/json' \
+  -d "{\"identity\":\"$BESZEL_EMAIL\",\"password\":\"$BESZEL_PASSWORD\"}" | jq -r .token)
+curl -s -H "Authorization: $T" \
+  "$BESZEL_URL/api/collections/system_stats/records?filter=(type='10m')&sort=-created&perPage=50"
+```
+
+Collections: `system_stats` / `container_stats` (`type` = `1m`/`10m`/`20m`/`120m`/`480m`, `stats`
+is JSON), `system_details` (CPU model, cores), `alerts_history`. `created` is UTC. In
+`system_stats`, `cpub` is `[user, system, iowait, steal, idle, …, nice]` and `t` holds temperatures
+(`coretemp_package_id_0`, `GeForce GTX 970`). Retention is short at fine resolution: about 12 hours
+of `10m` and about 4 days of `120m`.
+
 ## nova.sh run logs
 
 `nova.sh` tees every run to `${NOVA_CONFIG_PATH}/logs/nova-YYYY-MM-DD.log` on the host, and

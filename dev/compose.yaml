@@ -1,6 +1,6 @@
 # Dev Stack - Claude Dev (Claude Code remote-control)
 # Usage: ./nova.sh up dev   (or: docker compose -f dev/compose.yaml up -d)
-# Requires .env file for: GH_TOKEN, NOVA_DOMAIN, NOVA_HOSTNAME, TZ
+# Requires .env file for: GH_TOKEN, NOVA_DOMAIN, NOVA_HOSTNAME, TZ (optional: BESZEL_*)
 # NOTE: `up`/`update` do NOT rebuild build: services. Use ./nova.sh recreate dev <svc>.
 
 name: dev
@@ -65,6 +65,12 @@ services:
       - "GIT_CONFIG_VALUE_1=ssh://git@github.com/"
       - "TZ=${TZ}"
       - "IS_SANDBOX=1"
+      # Read-only Beszel API login for host/container/GPU/temperature history. Reached
+      # directly at http://beszel:8090 on traefik_default, so Authelia is not in the path.
+      # The account must have role "readonly". See context/docker-access.md.
+      - "BESZEL_URL=${BESZEL_URL:-http://beszel:8090}"
+      - "BESZEL_EMAIL=${BESZEL_EMAIL:-}"
+      - "BESZEL_PASSWORD=${BESZEL_PASSWORD:-}"
       - "DOCKER_HOST=tcp://socket-proxy:2375"
       - "CLAUDE_DEV_SESSION_NAME=${CLAUDE_DEV_SESSION_NAME:-nova}"
       - "CLAUDE_DEV_PERMISSION_MODE=${CLAUDE_DEV_PERMISSION_MODE:-acceptEdits}"
