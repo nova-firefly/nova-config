@@ -416,6 +416,7 @@ services:
     # Authelia already guards wud.${NOVA_DOMAIN}. Moving to 9.x means adding
     # WUD_AUTH_ADMIN_USER/PASSWORD (or Authelia OIDC); /store is already persisted.
     image: "getwud/wud:8.4.0"
+    restart: unless-stopped
     labels:
       traefik.enable: "true"
       traefik.http.routers.wud.rule: "Host(`wud.${NOVA_DOMAIN}`)"
