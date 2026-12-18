@@ -564,7 +564,12 @@ case "$CMD" in
       # silently skips every stack after it in ALL_STACKS — a single unpullable
       # image left five stacks unhealed for weeks. Record it and keep going, the
       # same way reconcile does, then fail at the end so the run still alerts.
-      if ! { remove_conflicting_containers "$s" && run_compose up "$s" --no-recreate -d "${keep[@]}"; }; then
+      # --no-deps: every long-running dependency is already in keep[] and started
+      # as itself. Without it, a skipped one-shot came back as a dependency —
+      # `minecraft` depends_on minecraft-extensions (service_completed_successfully),
+      # so the job re-ran and showed as "recovered" every tick. Reconcile still
+      # pulls deps in when a service is genuinely missing.
+      if ! { remove_conflicting_containers "$s" && run_compose up "$s" --no-recreate --no-deps -d "${keep[@]}"; }; then
         echo "  [ERROR]  ${s}: heal failed — continuing with remaining stacks"
         heal_failed+=("$s")
       fi
