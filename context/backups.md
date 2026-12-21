@@ -43,9 +43,17 @@ The desktop is **not always on**. The design for that:
 
 ### 1. Windows desktop (one time, PowerShell **as Administrator**)
 
-Give the desktop a fixed LAN IP first (a DHCP reservation on the router). The commands below
-use `192.168.1.50` for the desktop, `192.168.1.10` for nova and `D:\Backups\nova` for the
-backup folder. Substitute your own values.
+Addresses on the LAN (`192.168.0.0/24`, router Q1000K at `192.168.0.1`):
+
+| Host | IP |
+|---|---|
+| nova | `192.168.0.23` |
+| Windows desktop (wired) | `192.168.0.29` |
+
+Make sure **both have DHCP reservations** in the Q1000K admin UI (DHCP settings), so they
+keep these addresses. Otherwise the hook, the SSH config and the firewall rule below
+break when a lease changes. The backup folder is `D:\Backups\nova`; change it if the
+desktop's spare space is on another drive.
 
 ```powershell
 # OpenSSH Server runs as a Windows service: in the background, at boot, with nobody logged in.
@@ -54,7 +62,7 @@ Set-Service sshd -StartupType Automatic
 Start-Service sshd
 
 # Accept SSH only from nova.
-Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -RemoteAddress 192.168.1.10 -Profile Any
+Set-NetFirewallRule -Name OpenSSH-Server-In-TCP -RemoteAddress 192.168.0.23 -Profile Any
 
 # A dedicated local account for backups. Its password is never used (key auth only), but
 # Windows requires one: type something long and throw it away.
@@ -102,7 +110,7 @@ sudo mkdir -p -m 700 ~/.backrest-ssh
 sudo ssh-keygen -t ed25519 -N "" -C backrest@nova -f ~/.backrest-ssh/id_ed25519
 sudo tee ~/.backrest-ssh/config >/dev/null <<'CFG'
 Host desktop
-  HostName 192.168.1.50
+  HostName 192.168.0.29
   User backrest
   IdentityFile /root/.ssh/id_ed25519
   IdentitiesOnly yes
@@ -112,7 +120,7 @@ Host desktop
 CFG
 sudo cat ~/.backrest-ssh/id_ed25519.pub      # paste this into step 1
 # After step 1 is done, pin the desktop's host key:
-ssh-keyscan -t ed25519 192.168.1.50 | sudo tee ~/.backrest-ssh/known_hosts
+ssh-keyscan -t ed25519 192.168.0.29 | sudo tee ~/.backrest-ssh/known_hosts
 sudo chmod 600 ~/.backrest-ssh/*
 ```
 
