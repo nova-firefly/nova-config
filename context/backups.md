@@ -50,9 +50,8 @@ Addresses on the LAN (`192.168.0.0/24`, router Q1000K at `192.168.0.1`):
 | nova | `192.168.0.23` |
 | Windows desktop (wired) | `192.168.0.29` |
 
-Make sure **both have DHCP reservations** in the Q1000K admin UI (DHCP settings), so they
-keep these addresses. Otherwise the hook, the SSH config and the firewall rule below
-break when a lease changes. The backup folder is `A:\Backups\nova`.
+Both have **DHCP reservations** on the Q1000K. Keep them: the hook, the SSH config and the
+firewall rule below all depend on these addresses. The backup folder is `A:\Backups\nova`.
 
 ```powershell
 # OpenSSH Server runs as a Windows service: in the background, at boot, with nobody logged in.
@@ -72,6 +71,14 @@ New-LocalUser -Name backrest -Password $pw -PasswordNeverExpires -AccountNeverEx
 # The backup folder; the backrest user may write only here.
 New-Item -ItemType Directory -Force A:\Backups\nova | Out-Null
 icacls A:\Backups /grant "backrest:(OI)(CI)M"
+
+# Disk quota: Windows refuses the backrest user's writes past $limit, so backups can never
+# fill A: (5.2 TB free at setup). Other users stay unlimited. Raise $limit later if needed.
+$limit = [long]3TB
+$warn  = [long]($limit * 0.9)
+fsutil quota enforce A:
+fsutil quota modify A: $warn $limit backrest
+fsutil quota query A:     # the backrest entry should show these limits
 
 # authorized_keys lives in ProgramData, so the account never needs a profile.
 # Paste nova's public key (step 2) between the quotes.
@@ -93,8 +100,14 @@ Restart-Service sshd
 ```
 
 Notes:
-- Restic needs space on `A:` for the sources plus history. The Docker volumes are about
-  8 GB; Immich is most of the rest.
+- **Space:** the repo needs the sources plus history. The Docker volumes are about 8 GB;
+  Immich is most of the rest. The 3 TB quota leaves at least 2 TB of `A:` free. When the
+  repo reaches the quota, backups fail cleanly (restic only commits a snapshot once all
+  its data is written), and after 3 days the Uptime-Kuma staleness monitor alerts. To
+  recover, raise `$limit` (re-run the `fsutil quota modify` line), or shorten retention in
+  `config.json` and run **Prune now**. Prune needs a little headroom to repack, so raise
+  the quota slightly first if the repo is right at the limit. Current usage:
+  `fsutil quota query A:` on the desktop, or the repo's stats page in Backrest.
 - **Sleep** pauses backups, and that's fine (see above). To back up while you're away, set
   Power → Sleep to *Never* while plugged in.
 - If a Windows feature update rewrites `sshd_config`, re-add the `Match` block.
