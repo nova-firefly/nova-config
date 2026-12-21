@@ -191,6 +191,23 @@ is JSON), `system_details` (CPU model, cores), `alerts_history`. `created` is UT
 (`coretemp_package_id_0`, `GeForce GTX 970`). Retention is short at fine resolution: about 12 hours
 of `10m` and about 4 days of `120m`.
 
+## Home Assistant API
+
+Home Assistant runs with `network_mode: host`, so claude-dev reaches it at the host LAN IP,
+`http://192.168.0.23:8123` (`HA_URL`), not by a container name. `homeassistant.local` does not
+resolve in here. `HA_TOKEN` comes from `.env`. It is a long-lived access token (HA → Profile →
+Security → Long-lived access tokens), which carries the **full rights of the HA user that created
+it**: HA has no read-only or scoped tokens. Unlike the Docker proxy, this is write access to the
+live instance (services, entity registry, config entries), so act on it only for the task at hand.
+
+```bash
+curl -s -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/states/person.keenan" | jq .
+curl -s -H "Authorization: Bearer $HA_TOKEN" "$HA_URL/api/error_log" | tail -50
+# Entity registry changes (enable/disable/rename) need the WebSocket API: $HA_URL/api/websocket
+```
+
+The config files and `.storage/` are also readable at `/mnt/volumes/ha_config/_data/` (read-only).
+
 ## nova.sh run logs
 
 `nova.sh` tees every run to `${NOVA_CONFIG_PATH}/logs/nova-YYYY-MM-DD.log` on the host, and
