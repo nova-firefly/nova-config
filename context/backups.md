@@ -52,8 +52,7 @@ Addresses on the LAN (`192.168.0.0/24`, router Q1000K at `192.168.0.1`):
 
 Make sure **both have DHCP reservations** in the Q1000K admin UI (DHCP settings), so they
 keep these addresses. Otherwise the hook, the SSH config and the firewall rule below
-break when a lease changes. The backup folder is `D:\Backups\nova`; change it if the
-desktop's spare space is on another drive.
+break when a lease changes. The backup folder is `A:\Backups\nova`.
 
 ```powershell
 # OpenSSH Server runs as a Windows service: in the background, at boot, with nobody logged in.
@@ -71,8 +70,8 @@ New-LocalUser -Name backrest -Password $pw -PasswordNeverExpires -AccountNeverEx
   -Description "nova Backrest SFTP target"
 
 # The backup folder; the backrest user may write only here.
-New-Item -ItemType Directory -Force D:\Backups\nova | Out-Null
-icacls D:\Backups /grant "backrest:(OI)(CI)M"
+New-Item -ItemType Directory -Force A:\Backups\nova | Out-Null
+icacls A:\Backups /grant "backrest:(OI)(CI)M"
 
 # authorized_keys lives in ProgramData, so the account never needs a profile.
 # Paste nova's public key (step 2) between the quotes.
@@ -80,13 +79,13 @@ $keys = "$env:ProgramData\ssh\backrest_authorized_keys"
 Set-Content -Path $keys -Value "ssh-ed25519 AAAA...paste... backrest@nova" -Encoding ascii
 icacls $keys /inheritance:r /grant "Administrators:F" "SYSTEM:F"
 
-# Lock the account to SFTP only, inside D:\Backups, key auth only.
+# Lock the account to SFTP only, inside A:\Backups, key auth only.
 Add-Content "$env:ProgramData\ssh\sshd_config" @"
 
 Match User backrest
     AuthorizedKeysFile __PROGRAMDATA__/ssh/backrest_authorized_keys
     PasswordAuthentication no
-    ChrootDirectory D:\Backups
+    ChrootDirectory A:\Backups
     ForceCommand internal-sftp
     AllowTcpForwarding no
 "@
@@ -94,7 +93,7 @@ Restart-Service sshd
 ```
 
 Notes:
-- Restic needs space on `D:` for the sources plus history. The Docker volumes are about
+- Restic needs space on `A:` for the sources plus history. The Docker volumes are about
   8 GB; Immich is most of the rest.
 - **Sleep** pauses backups, and that's fine (see above). To back up while you're away, set
   Power → Sleep to *Never* while plugged in.
