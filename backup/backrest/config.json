@@ -6,8 +6,19 @@
   "repos": [
     {
       "id": "desktop",
-      "uri": "sftp:desktop:/nova",
+      "uri": "rclone:desktop:/nova",
       "password": "${file:/root/.ssh/restic-password}",
+      "env": [
+        "RCLONE_CONFIG_DESKTOP_TYPE=sftp",
+        "RCLONE_CONFIG_DESKTOP_HOST=${BACKREST_DESKTOP_HOST}",
+        "RCLONE_CONFIG_DESKTOP_USER=backrest",
+        "RCLONE_CONFIG_DESKTOP_KEY_FILE=/root/.ssh/id_ed25519",
+        "RCLONE_CONFIG_DESKTOP_KNOWN_HOSTS_FILE=/root/.ssh/known_hosts",
+        "RCLONE_CONFIG_DESKTOP_SHELL_TYPE=none",
+        "RCLONE_CONFIG_DESKTOP_SET_MODTIME=false",
+        "RCLONE_CONTIMEOUT=15s",
+        "RCLONE_TIMEOUT=2m"
+      ],
       "autoInitialize": true,
       "autoUnlock": true,
       "prunePolicy": {

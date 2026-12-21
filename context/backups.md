@@ -29,14 +29,22 @@ means editing `config.json` in the `backrest_backrest_config` volume by hand.
 The UI has no host port: it is reachable only through Traefik + Authelia (Backrest's own
 auth is disabled).
 
-## Repo: `desktop` (SFTP to the Windows PC on the LAN)
+## Repo: `desktop` (SFTP to the Windows PC on the LAN, through rclone)
+
+**Why rclone:** restic's own `sftp:` backend `chmod`s every file it uploads, and Windows'
+OpenSSH SFTP server rejects that with `SSH_FX_BAD_MESSAGE`. `restic init` then retries
+until Backrest kills it, and the repo is never created. The repo therefore uses
+`rclone:desktop:/nova`: restic runs `rclone serve restic --stdio`, and rclone's SFTP client
+never `chmod`s. rclone is configured entirely by the `RCLONE_CONFIG_DESKTOP_*` entries in the
+repo's `env` (host, user, key, `known_hosts`, `shell_type=none` because the account is
+SFTP-only, and `set_modtime=false`). The desktop side is plain OpenSSH, unchanged.
 
 The desktop is **not always on**. The design for that:
 - Plans run **every 2 hours**. Each run starts by checking that the desktop answers on port
   22. If it doesn't, the run is **cancelled quietly** (no error, no alert). A backup
   therefore happens within about 2 h of the PC being on.
-- If the PC sleeps mid-backup, `ServerAliveInterval` drops the connection within about a
-  minute instead of hanging. The repo's **Auto Unlock** clears the stale restic lock. Restic
+- If the PC sleeps mid-backup, `RCLONE_TIMEOUT=2m` (I/O idle timeout) drops the connection
+  instead of hanging. The repo's **Auto Unlock** clears the stale restic lock. Restic
   only commits a snapshot at the end, so an interrupted run loses nothing.
 - **Staleness alert instead of failure alerts:** each successful snapshot pings an
   Uptime-Kuma push monitor. If no backup has succeeded in 3 days, Uptime-Kuma alerts.
@@ -114,8 +122,9 @@ Notes:
 
 ### 2. nova host: SSH key and config for the container
 
-The files must be **root-owned**: ssh runs as root in the container and rejects a config
-file owned by anyone else.
+rclone uses `id_ed25519` and `known_hosts`. The `config` file is only for testing by hand
+from a container shell (`sftp desktop`). Keep every file **root-owned**: ssh runs as root in
+the container and rejects a config file owned by anyone else.
 
 ```bash
 sudo mkdir -p -m 700 ~/.backrest-ssh
