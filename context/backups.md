@@ -213,6 +213,9 @@ Backup), and those dumps go into this plan.
   true offsite copy later.
 
 ## Restore test
+
+Full restore procedures (single files, one app, Immich, new server): `context/restore.md`.
+
 After the first run of each plan, restore one file (for example `/nova-config/.env` and one
 photo) to `/restore` and compare it. Do this before relying on the repo. It is also required
 before enabling Actual MCP writes (`context/actual-mcp.md`).
