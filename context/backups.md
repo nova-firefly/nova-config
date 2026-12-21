@@ -4,7 +4,7 @@ Backrest (`backup` stack) drives restic. **Repos, plans, schedules, excludes, re
 hooks are code:** `backup/backrest/config.json`, loaded in Backrest's external config mode
 (`BACKREST_EXTERNAL_CONFIG`). They are read-only in the UI at `backrest.${NOVA_DOMAIN}`;
 browsing snapshots and restoring still work there. To change a backup: edit the file, open
-a PR, deploy, then `nova restart backup backrest`.
+a PR, deploy, then `./nova.sh restart backup backrest`.
 
 Secrets are **not** in that file:
 - The repo password is `${file:/root/.ssh/restic-password}` (host `~/.backrest-ssh/`).
@@ -136,7 +136,7 @@ ssh-keyscan -t ed25519 192.168.0.29 | sudo tee ~/.backrest-ssh/known_hosts
 sudo chmod 600 ~/.backrest-ssh/*
 ```
 
-Then run `nova recreate backup backrest` so the container picks up the mount.
+Then run `./nova.sh recreate backup backrest` so the container picks up the mount.
 
 ### 3. Repo password (host)
 
@@ -163,7 +163,7 @@ From the host's `nova-config` checkout:
 docker run --rm --entrypoint /backrest \
   -v "$PWD/backup/backrest:/cfg:ro" -v ~/.backrest-ssh:/root/.ssh:ro \
   garethgeorge/backrest:latest --validate-config --external-config /cfg/config.json
-nova recreate backup backrest
+./nova.sh recreate backup backrest
 ```
 If `--external-config` is an unknown flag, the image is too old for external config mode:
 update it first. The reachability hook uses `timeout` + bash `/dev/tcp`, both confirmed in
