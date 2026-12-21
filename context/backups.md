@@ -162,11 +162,10 @@ From the host's `nova-config` checkout:
 ```bash
 docker run --rm --entrypoint /backrest \
   -v "$PWD/backup/backrest:/cfg:ro" -v ~/.backrest-ssh:/root/.ssh:ro \
-  garethgeorge/backrest:latest --validate-config --external-config /cfg/config.json
+  garethgeorge/backrest:v1.15.1 --validate-config --external-config /cfg/config.json
 ./nova.sh recreate backup backrest
 ```
-If `--external-config` is an unknown flag, the image is too old for external config mode:
-update it first. The reachability hook uses `timeout` + bash `/dev/tcp`, both confirmed in
+The reachability hook uses `timeout` + bash `/dev/tcp`, both confirmed in
 the image (BusyBox `nc` may lack `-z`). It cancels the run if the desktop refuses the
 connection or doesn't answer within 5 s.
 

@@ -35,7 +35,9 @@ services:
       timeout: 5s
       retries: 3
       start_period: 30s
-    image: "garethgeorge/backrest:latest"
+    # Pinned: external config mode (backup/backrest/config.json) needs >= v1.15.0.
+    # Notify-only in WUD; bump by hand after reading the release notes.
+    image: "garethgeorge/backrest:v1.15.1"
     labels:
       traefik.enable: "true"
       traefik.http.routers.backrest.rule: "Host(`backrest.${NOVA_DOMAIN}`)"
@@ -49,7 +51,6 @@ services:
       homepage.href: "http://backrest.${NOVA_DOMAIN}"
       homepage.description: "Backups"
       wud.watch: "true"
-      wud.watch.digest: "true"
       wud.trigger.include: "discord.notify"
     # No host port: the UI is reachable only through Traefik + Authelia.
     # Backrest auth is disabled, so a published port would bypass SSO.
