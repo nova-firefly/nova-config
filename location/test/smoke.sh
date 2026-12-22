@@ -46,11 +46,12 @@ docker run -d --name traefik --network traefik_default -p 443:443 \
   --providers.docker.exposedByDefault=false --providers.docker.network=traefik_default \
   --providers.file.directory=/dyn --entrypoints.websecure.address=:443 >/dev/null
 ./nova.sh up location
-for _ in $(seq 90); do
-  bad=$(docker ps -a --filter name=location- --format '{{.Names}} {{.Status}}' | grep -vE 'healthy\)|location-tiles .*Up|location-backup' | grep -v unhealthy || true)
-  [[ -z "$bad" ]] && break; sleep 10
-done
-[[ -z "$bad" ]] && ok "all containers healthy" || fail "not healthy: $bad"
+wait_healthy() { # the app plus the five others that have a healthcheck
+  for _ in $(seq 90); do
+    [[ $(docker ps -q --filter name=location- --filter health=healthy | wc -l) -eq 6 ]] && { ok "all containers healthy"; return; }; sleep 5
+  done; fail "not healthy: $(docker ps -a --filter name=location- --format '{{.Names}} {{.Status}}')"
+}
+wait_healthy
 
 echo "── 4. Least privilege and isolation"
 expect "app process user" "$(docker exec location-app stat -c %u /proc/1)" 1000
@@ -68,7 +69,7 @@ expect "one user exists" "$(sql 'select count(*) from users')" 1
 api=$(sql 'select api_key from users limit 1'); echo "::add-mask::$api"
 echo "LOCATION_DAWARICH_API_KEY=$api" >> .env
 sed -i '0,/^LOCATION_DAWARICH_API_KEY=$/{//d}' .env
-./nova.sh up location; sleep 5
+./nova.sh up location; wait_healthy; sleep 3
 
 U="https://$HOST/ingest/owntracks"; J='Content-Type: application/json'
 expect "upload without key"        "$(code -X POST -H "$J" -d '{}' "$U")" 401

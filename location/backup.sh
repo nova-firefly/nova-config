@@ -33,6 +33,11 @@ case "${1:?usage: backup.sh loop|now|restore-test}" in
   loop)
     check_pass
     while true; do
+      if [[ "$(psql -Atc 'select count(*) from users' 2>/dev/null || echo 0)" == 0 && ! -e /tmp/started ]]; then
+        [[ -e /tmp/waiting ]] || echo "Waiting for the first Dawarich user before backing up"
+        touch /tmp/waiting; sleep 300 & wait $!; continue
+      fi
+      touch /tmp/started; rm -f /tmp/waiting
       if ! find /backup -name 'location-*.sha256' -mmin -1380 | grep -q .; then
         # A separate process: `backup || ...` would switch off set -e inside the function,
         # and a failed pg_dump could then be recorded as a complete backup.

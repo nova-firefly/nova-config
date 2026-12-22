@@ -185,6 +185,8 @@ services:
     container_name: "location-db"
     profiles: ["location"]
     user: "70:70"   # postgres
+    # Failed statements and error details can contain coordinates: keep them out of the log.
+    command: ["postgres", "-c", "log_min_error_statement=panic", "-c", "log_error_verbosity=terse"]
     environment:
       - "POSTGRES_DB=location"
       - "POSTGRES_USER=location"
@@ -322,7 +324,8 @@ services:
       - "TZ=${TZ:-UTC}"
     healthcheck:
       # Unhealthy (Beszel alerts) when the newest complete backup is older than 26 hours.
-      test: ["CMD-SHELL", "find /backup -name 'location-*.sha256' -mmin -1560 | grep -q ."]
+      # /tmp/waiting exists until the first Dawarich user does: nothing to back up yet.
+      test: ["CMD-SHELL", "test -e /tmp/waiting || find /backup -name 'location-*.sha256' -mmin -1560 | grep -q ."]
       interval: 5m
       timeout: 10s
       retries: 3

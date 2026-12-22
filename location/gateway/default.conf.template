@@ -75,7 +75,7 @@ server {
     location = /healthz {
         proxy_set_header Host ${LOCATION_HOST};
         proxy_set_header X-Forwarded-Proto https;
-        proxy_pass $app/api/v1/health/ready;
+        proxy_pass $app/api/v1/ready;
     }
 }
 
