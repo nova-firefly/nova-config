@@ -29,6 +29,10 @@ key=$(openssl rand -hex 32)
 { echo "COMPOSE_PROFILES=location"; echo "PUID=1000"; echo "PGID=1000"; echo "TZ=UTC"
   echo "LOCATION_DB_PASSWORD=$(openssl rand -hex 32)"; echo "LOCATION_SECRET_KEY_BASE=$(openssl rand -hex 64)"
   echo "LOCATION_INGEST_KEY=$key"; echo "LOCATION_BACKUP_PASSPHRASE=$(openssl rand -hex 32)"; } >> .env
+if [[ -s /tmp/osm/region.osm.pbf ]]; then   # cached by the workflow, served from this machine
+  (cd /tmp/osm && md5sum region.osm.pbf > region.osm.pbf.md5 && exec python3 -m http.server 8088 >/dev/null 2>&1) &
+  sleep 1; echo "LOCATION_OSM_PBF_URL=http://172.17.0.1:8088/region.osm.pbf" >> .env
+fi
 location/setup.sh
 
 echo "── 3. Start behind Traefik, with a password prompt standing in for Authelia"
