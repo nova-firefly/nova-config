@@ -21,6 +21,11 @@ networks:
   # gateway <-> app, tiles
   location_edge:
     internal: true
+  # gateway <-> mcp-token-proxy (mcp stack): the Claude connector. Created by nova.sh and
+  # external, so this stack starts without the mcp stack. No internet access.
+  location_mcp:
+    external: true
+    name: "location_mcp"
   # app <-> database, redis, backup
   location_db:
     internal: true
@@ -48,9 +53,16 @@ secrets:
   location_secret_key_base:
     environment: "LOCATION_SECRET_KEY_BASE"
 
+configs:
+  # Also kept out of `docker inspect`. A config rather than a secret because it is optional:
+  # compose refuses to start a service whose secret variable is missing from .env.
+  location_mcp_key:
+    content: "LOCATION_MCP_KEY=${LOCATION_MCP_KEY:-}"
+
 services:
 
-  # Only way in. Port 8080 = web page (Authelia in front), port 8081 = upload path only.
+  # Only way in. Port 8080 = web page (Authelia in front), port 8081 = upload path only,
+  # port 8082 = Claude connector only (its own key, no Traefik route).
   location-gateway:
     image: "nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e"
     container_name: "location-gateway"
@@ -63,9 +75,18 @@ services:
     command:
       - |
         export LOCATION_DAWARICH_API_KEY="$$(cat /run/secrets/location_dawarich_api_key)"
+        . /run/location_mcp_key
+        # No key set: use a random one nobody knows, so port 8082 refuses everyone.
+        export LOCATION_MCP_KEY="$${LOCATION_MCP_KEY:-$$(head -c 32 /dev/urandom | sha256sum | cut -c1-64)}"
         exec /docker-entrypoint.sh nginx -g "daemon off;"
     secrets:
       - "location_dawarich_api_key"
+    configs:
+      - source: "location_mcp_key"
+        target: "/run/location_mcp_key"
+        uid: "101"
+        gid: "101"
+        mode: 0400
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz | grep -q ok && wget -qO /dev/null http://127.0.0.1:8080/basemap/0/0/0.mvt"]
       interval: 60s
@@ -116,6 +137,7 @@ services:
     networks:
       - "traefik_default"
       - "location_edge"
+      - "location_mcp"
     restart: "unless-stopped"
     volumes:
       - "./gateway/default.conf.template:/etc/nginx/templates/default.conf.template:ro"
@@ -197,6 +219,7 @@ services:
     volumes:
       - "${LOCATION_DATA_PATH:-/srv/location}/storage:/var/app/storage"
       - "./place-type.rb:/var/app/config/initializers/zz_place_type.rb:ro"   # shows "(Bar)" etc.
+      - "./mcp-quiet.rb:/var/app/config/initializers/zz_mcp_quiet.rb:ro"     # no search terms in logs
 
   location-db:
     image: &postgis "postgis/postgis:17-3.5-alpine@sha256:894f570c0cf0664ed5576a8fd5d5bfb8fb1b19d592885b686c3a88c8bd90c41f"

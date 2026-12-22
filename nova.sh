@@ -129,6 +129,12 @@ ensure_traefik_mcp_network() {
   docker network create traefik_mcp 2>/dev/null || true
 }
 
+ensure_location_mcp_network() {
+  # Only mcp-token-proxy (mcp) and location-gateway (location) join this. External, so
+  # either stack starts without the other. See context/mcp.md "Networks".
+  docker network create --internal location_mcp 2>/dev/null || true
+}
+
 # --- Extract external volume names from a compose file ---
 # Scans for volumes blocks and prints keys that have external: true beneath them.
 
@@ -346,6 +352,7 @@ case "$CMD" in
     ensure_socket_proxy_network
     ensure_internal_webhook_network
     ensure_traefik_mcp_network
+    ensure_location_mcp_network
     if [[ -z "$STACK" ]]; then
       for s in "${ALL_STACKS[@]}"; do
         echo "==> $s"
@@ -377,6 +384,7 @@ case "$CMD" in
     ensure_socket_proxy_network
     ensure_internal_webhook_network
     ensure_traefik_mcp_network
+    ensure_location_mcp_network
     if [[ -z "$STACK" ]]; then
       for s in "${ALL_STACKS[@]}"; do
         echo "==> $s"
@@ -398,6 +406,7 @@ case "$CMD" in
     ensure_socket_proxy_network
     ensure_internal_webhook_network
     ensure_traefik_mcp_network
+    ensure_location_mcp_network
     # Optional third argument: single service name within the stack
     SERVICE=""
     if [[ -n "${1:-}" && ! "${1:-}" =~ ^- ]]; then
@@ -470,6 +479,7 @@ case "$CMD" in
     ensure_socket_proxy_network
     ensure_internal_webhook_network
     ensure_traefik_mcp_network
+    ensure_location_mcp_network
     echo "==> Creating external volumes for all stacks..."
     for s in "${ALL_STACKS[@]}"; do
       file="${s}/compose.yaml"
@@ -558,6 +568,7 @@ case "$CMD" in
     ensure_socket_proxy_network
     ensure_internal_webhook_network
     ensure_traefik_mcp_network
+    ensure_location_mcp_network
 
     heal_failed=()
 
@@ -614,6 +625,7 @@ case "$CMD" in
     ensure_socket_proxy_network
     ensure_internal_webhook_network
     ensure_traefik_mcp_network
+    ensure_location_mcp_network
 
     recovered_stacks=()
 

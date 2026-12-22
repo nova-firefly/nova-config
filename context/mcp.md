@@ -6,6 +6,7 @@ Claude sign in through Authelia (password and 2FA) before any request reaches a 
 | Connector | URL | Runbook, including first-time setup |
 |---|---|---|
 | Oura Ring | `https://oura-mcp.${NOVA_DOMAIN}/mcp` | `context/oura-mcp.md` |
+| Location history (Dawarich) | `https://location-mcp.${NOVA_DOMAIN}/mcp` | `context/location.md` "Asking Claude" |
 
 `actual-mcp` is still in the `tools` stack with its own static token (`context/actual-mcp.md`).
 
@@ -15,7 +16,8 @@ Claude sign in through Authelia (password and 2FA) before any request reaches a 
 Claude -> Traefik -> pomerium -> mcp-token-proxy -> oura-mcp -> Oura
           TLS,       checks the   adds the static    read-only
           rate       sign-in      token
-          limit      and tool
+          limit      and tool          |
+                                       +-> location-gateway -> Dawarich   (location stack)
 ```
 
 - **Sign-in:** you add the connector with just its URL. Claude finds Pomerium's OAuth endpoints,
@@ -33,8 +35,13 @@ Claude -> Traefik -> pomerium -> mcp-token-proxy -> oura-mcp -> Oura
 
 `oura-mcp` refuses to run without a static token, and Pomerium can't send one: on MCP routes it
 always strips the `Authorization` header, even one set in its own config (v0.34.4). A small Caddy
-container (`mcp/Caddyfile`) adds the token. **It doesn't check who is calling**, so nothing but
-Pomerium may ever join the `gateway` network.
+container (`mcp/Caddyfile`) adds the token, one port per server: 8001 Oura, 8002 Dawarich. **It
+doesn't check who is calling**, so nothing but Pomerium may ever join the `gateway` network.
+
+The proxy also shares a network with each MCP server. Its ports therefore listen on its `gateway`
+address only (`bind mcp-token-proxy-gateway` in the Caddyfile). Otherwise `oura-mcp`, which has
+internet access, could read the location history through port 8002 without a sign-in. Both verify
+scripts check this.
 
 ### Networks
 
@@ -42,6 +49,7 @@ Pomerium may ever join the `gateway` network.
 |---|---|---|
 | `traefik_mcp` | traefik, pomerium | Created by `nova.sh`. The name sorts after `traefik_default` so that Traefik's default gateway doesn't move |
 | `mcp_gateway` | pomerium, mcp-token-proxy | `internal: true`, no internet |
+| `location_mcp` | mcp-token-proxy, location-gateway | `internal: true`. Created by `nova.sh` and external to both stacks, so each one starts without the other |
 | `mcp_oura` | mcp-token-proxy, oura-mcp | Has internet, because `oura-mcp` calls Oura. Docker alone can't limit that to Oura's hosts, so it could also reach the LAN |
 
 Traefik answers to `auth.${NOVA_DOMAIN}` on `traefik_mcp`. Pomerium therefore reaches Authelia
@@ -72,8 +80,10 @@ All in the root `.env`; `.env.example` has the command that generates each one.
 | `AUTHELIA_OIDC_POMERIUM_SECRET_HASH` | Hash of the line above. Contains `$`, so keep the **single quotes** in `.env` |
 | `AUTHELIA_OIDC_HMAC_SECRET`, `AUTHELIA_OIDC_JWKS_KEY_B64` | Authelia's token signing |
 | `OURA_*` | `context/oura-mcp.md` |
+| `LOCATION_MCP_KEY` | `mcp-token-proxy` to `location-gateway`. Optional: without it the location connector is off |
 
-Pomerium's secrets go in through an inline compose config, so they don't show in its environment.
+Pomerium's secrets and `LOCATION_MCP_KEY` go in through inline compose configs, so they don't show
+in `docker inspect`.
 The other containers' secrets do show in `docker inspect`, as everywhere else in this repo.
 
 ## Operations
@@ -129,15 +139,18 @@ any plan covering `/volumes` must exclude **`/volumes/mcp_oura_mcp_data`** and
 - **Pomerium and Caddy:** WUD announces new versions on Discord. Read the release notes, then
   change tag and digest together. Get the digest with
   `docker buildx imagetools inspect <image>:<tag> | grep -m1 Digest`.
-- When updating Pomerium, run the verify script and test a real sign-in. The MCP feature is young
+- CI (`location/test/mcp.sh`) signs in through the new Pomerium and checks that only the listed tools
+  get through. After updating it on nova, run the verify scripts and test a real sign-in. The MCP feature is young
   and its behaviour has changed between versions.
 - **Oura:** by hand after a source review, see `context/oura-mcp.md`.
 
 ## Adding another MCP server
 
 1. Add the service with the `mcp` profile, its own network and the same lockdown as `oura-mcp`.
-2. If it needs a static token, add a port block to `mcp/Caddyfile` and join `mcp-token-proxy` to
-   the new network. If it doesn't, still use the proxy, so Pomerium stays off the server's network.
+2. If it needs a static token, add a port block to `mcp/Caddyfile`, **with the same `bind` line**,
+   and join `mcp-token-proxy` to the new network. If it doesn't, still use the proxy, so Pomerium
+   stays off the server's network. For a server in another stack, use an external network made by
+   `nova.sh`, like `location_mcp`.
 3. Add a Pomerium route in `mcp/compose.yaml` with the group rule and an explicit tool list.
 4. Add a Traefik router with the same exact path list as `oura-mcp`, and a Kuma gate check.
 5. **Add connectors in Claude more than an hour apart** (reason below).
@@ -150,8 +163,9 @@ any plan covering `/volumes` must exclude **`/volumes/mcp_oura_mcp_data`** and
 - **`cookie_expire` (1h) must stay below Authelia's token lifespans (2h).** Otherwise Pomerium renews
   in the background and uses up the refresh token that Claude's renewal needs.
 - **If Authelia is down**, Claude can't renew, so connectors stop within the hour.
-- **Pomerium can write to its own `/tmp` and home.** Compose refuses inline configs together with
-  `read_only`. It runs as a non-root user with no capabilities instead.
+- **Pomerium and `mcp-token-proxy` don't have a read-only root filesystem.** Compose refuses inline
+  configs together with `read_only`. They run as non-root users with no capabilities instead.
+- **Claude sees the names of blocked tools.** Pomerium filters calls, not the tool list.
 - **Licence:** the official Pomerium image is under the Pomerium Community Edition License, not
   Apache-2.0. Free for individuals and small companies. It sends usage statistics by default;
   that is turned off here (`product_analytics: false`).
@@ -167,7 +181,7 @@ any plan covering `/volumes` must exclude **`/volumes/mcp_oura_mcp_data`** and
 | Pomerium logs an OIDC discovery error | Authelia has no OIDC block: a value is missing, or Authelia wasn't recreated |
 | Authelia: `invalid_client` | `POMERIUM_IDP_CLIENT_SECRET` and the hash don't belong together, or the hash lost its single quotes |
 | Authelia signs in, then access is denied | Your account isn't in the Authelia group `admins` |
-| Claude: "unauthorized" for one tool | The tool isn't in the route's list |
+| Claude: "access denied" or "unauthorized" for one tool | The tool isn't in the route's list |
 | Claude asks to sign in again within hours | Two connectors share a refresh token (above): reconnect one of them |
 | Pomerium can't write to `/home/nonroot` | The volume isn't owned by 65532. Remove `mcp_pomerium_data` and recreate |
 | 429 | Rate limit (60/min per IP); wait a minute |

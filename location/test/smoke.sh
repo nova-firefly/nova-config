@@ -35,6 +35,8 @@ if [[ -s /tmp/osm/region.osm.pbf ]]; then   # cached by the workflow, served fro
 fi
 location/setup.sh
 
+location/test/mcp.sh start
+
 echo "── 3. Start behind Traefik, with a password prompt standing in for Authelia"
 mkdir -p /tmp/traefik
 cat > /tmp/traefik/dyn.yaml <<YAML
@@ -132,6 +134,10 @@ jq -r '.[]|[.started_at,.ended_at,.name,.place.name,.status]|@tsv' /tmp/visits.j
 jq -e --arg n "$bar_name"  'any(.[]; (.place.name//"")==($n+" (Bar)"))' /tmp/visits.json >/dev/null && ok "bar visit has name and type" || fail "bar visit missing"
 jq -e --arg n "$food_name" 'any(.[]; (.place.name//"")==($n+" (Restaurant)"))' /tmp/visits.json >/dev/null && ok "restaurant visit has name and type" || fail "restaurant visit missing"
 sql "select p.name, p.geodata->'properties'->>'osm_key', p.geodata->'properties'->>'osm_value' from visits v join places p on p.id=v.place_id"
+
+echo "── 6b. Claude connector (mcp stack)"
+BAR="$bar_name" location/test/mcp.sh check
+wait_healthy
 
 echo "── 7. Imports: Google Timeline (Android), GPX, GeoJSON"
 cat > /tmp/Timeline.json <<JSON
