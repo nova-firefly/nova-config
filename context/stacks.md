@@ -563,7 +563,7 @@ Runbook, including privacy rules for Claude sessions: `context/location.md`.
 
 | Service | Image | Port | URL | Notes |
 |---------|-------|------|-----|-------|
-| location-gateway | nginxinc/nginx-unprivileged | 8080, 8081, 8082 | location.NOVA_DOMAIN | Only container on `traefik_default`. 8080 = web page behind Authelia; 8081 = `POST /ingest/owntracks` only, private source addresses, own key, 60/min; 8082 = `/mcp` only for the Claude connector, own key, no Traefik route |
+| location-gateway | nginxinc/nginx-unprivileged | 8080, 8081, 8082, 8083 | location.NOVA_DOMAIN | Only container on `traefik_default`. 8080 = web page behind Authelia; 8081 = `POST /ingest/owntracks` only, private source addresses, own key, 60/min; 8082 = `/mcp` only for the Claude connector, own key, no Traefik route; 8083 = Dawarich's way to Immich, four calls only, no Traefik route |
 | location-app | freikin/dawarich | 3000 (internal) | — | Dawarich, web + jobs |
 | location-db | postgis/postgis | 5432 (internal) | — | Internal network only |
 | location-redis | redis | 6379 (internal) | — | Job queue |
