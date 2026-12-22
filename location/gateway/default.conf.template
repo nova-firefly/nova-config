@@ -133,6 +133,11 @@ server {
         proxy_set_header Authorization "Bearer ${LOCATION_DAWARICH_API_KEY}";
         proxy_set_header Cookie "";
         proxy_set_header X-Forwarded-Proto https;
+        # Pomerium and mcp-token-proxy add these. Dawarich answers 403 to a forwarded host name
+        # it doesn't know, and the rest is none of its business.
+        proxy_set_header X-Forwarded-Host "";
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header Forwarded "";
         proxy_hide_header Set-Cookie;
         proxy_pass $app/api/v1/mcp;
     }
