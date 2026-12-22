@@ -24,22 +24,23 @@ jobs:
           persist-credentials: false
       - run: npm install --no-save --ignore-scripts playwright-core@1.56.0
       - run: shellcheck -S warning location/*.sh location/test/*.sh
-      # Geofabrik refuses some GitHub machines, so keep one copy of the 1 MB demo extract.
+      # Geofabrik refuses some GitHub machines, so keep one copy of the two small demo extracts.
       - uses: actions/cache/restore@v4
         id: osm
         with:
           path: /tmp/osm
-          key: demo-extract-1
+          key: demo-extract-2
       - if: steps.osm.outputs.cache-hit != 'true'
         run: |
           mkdir -p /tmp/osm
-          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/osm/region.osm.pbf \
-            https://download.geofabrik.de/europe/monaco-latest.osm.pbf
+          get() { curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o "/tmp/osm/$1" "https://download.geofabrik.de/$2"; }
+          get region.osm.pbf europe/monaco-latest.osm.pbf
+          get delaware-latest.osm.pbf north-america/us/delaware-latest.osm.pbf
       - if: steps.osm.outputs.cache-hit != 'true'
         uses: actions/cache/save@v4
         with:
           path: /tmp/osm
-          key: demo-extract-1
+          key: demo-extract-2
       - run: location/test/smoke.sh
       - uses: actions/upload-artifact@v4
         if: always()

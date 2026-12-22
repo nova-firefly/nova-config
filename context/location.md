@@ -36,8 +36,9 @@ label is only as good as the map. Fix wrong ones at openstreetmap.org, then refr
 
 | When | From | To | What it reveals |
 |---|---|---|---|
-| `setup.sh` only | setup jobs and host `curl` | `download.geofabrik.de` | which region file you chose |
-| `setup.sh` only | setup jobs and host `curl` | `build.protomaps.com`, `build-metadata.protomaps.dev` | the map box you chose |
+| `setup.sh` only | setup jobs and host `curl` | `download.geofabrik.de` | your region file, and the states of extra areas (not the counties) |
+| `setup.sh` only | setup jobs and host `curl` | `build.protomaps.com`, `build-metadata.protomaps.dev` | your map box, and the states of extra areas (not the counties) |
+| `setup.sh` only | setup jobs | `www2.census.gov` | nothing personal: one file with every US county |
 | `setup.sh` only | setup jobs | `github.com`, `codeload.github.com` | nothing personal |
 | image pulls | Docker | Docker Hub | image names |
 | daily | WUD | Docker Hub | image names |
@@ -170,6 +171,25 @@ Tested in CI with ten years of made-up data (456,000 points, 37 MB file): stored
 place lookups done after 50 minutes, Redis peak 135 MB, database 634 MB. Expect it to be slower on
 nova. `docker stats location-redis` shows how close it is to its limit.
 
+## Adding places you travel to
+
+Place names and map detail exist only for the main region plus `LOCATION_EXTRA_AREAS`: a list of
+US counties, or whole states. Nothing is looked up online, because Dawarich looks up every GPS
+point, so an online service would receive most of a trip's route.
+
+1. `location/setup.sh missing` lists counties with visits but no map data. It runs on nova only
+   and prints county names and counts. **Claude sessions must not run it**: the list is personal.
+2. Add the ones you want to `LOCATION_EXTRA_AREAS` in `.env`, such as `delaware/kent-county`. A state
+   alone (`rhode-island`) adds all of it. Outside the US, only the main region setting works.
+3. `location/setup.sh sizes`, then run setup as in Setup step 3. The stack keeps running on the old
+   data. The whole index is rebuilt, so allow the main region's time plus a little per county.
+4. In Dawarich: Settings → Background jobs → "Start reverse geocoding", then "Re-run detection on
+   full history" to name older visits.
+
+The state file is downloaded, the county is cut out on nova, and the rest is deleted. A county
+needs far less than its state: Kent County is 4 MB of Delaware's 22 MB. Borders are exact, so a
+place just across a county line needs that county too.
+
 ## Export and API
 
 - Everything as a zip: Dawarich → account settings → "Export my data". Points alone: Exports.
@@ -254,7 +274,7 @@ that the phone stopped sending: look at the map now and then.
 |---|---|
 | Upload returns 401 | wrong `LOCATION_INGEST_KEY`, or the gateway was not recreated after adding the API key |
 | Upload returns 403 | request did not come from a private address |
-| Map is blank | `setup.sh` not finished, or outside `LOCATION_MAP_BBOX` |
+| Map is blank | `setup.sh` not finished, or outside `LOCATION_MAP_BBOX` and `LOCATION_EXTRA_AREAS` |
 | `location-geocoder` restarts | `setup.sh` not finished: no `photon.jar` or index |
-| Visits have no names | outside the region, or the geocoder was down. Settings → Background jobs → "Start reverse geocoding" |
+| Visits have no names | outside your areas (`location/setup.sh missing`), or the geocoder was down. Settings → Background jobs → "Start reverse geocoding" |
 | Wrong venue in a dense street | open the visit and pick from the nearby places |

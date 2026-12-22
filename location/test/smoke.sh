@@ -30,9 +30,11 @@ key=$(openssl rand -hex 32)
   echo "LOCATION_DB_PASSWORD=$(openssl rand -hex 32)"; echo "LOCATION_SECRET_KEY_BASE=$(openssl rand -hex 64)"
   echo "LOCATION_INGEST_KEY=$key"; echo "LOCATION_BACKUP_PASSPHRASE=$(openssl rand -hex 32)"; } >> .env
 if [[ -s /tmp/osm/region.osm.pbf ]]; then   # cached by the workflow, served from this machine
-  (cd /tmp/osm && md5sum region.osm.pbf > region.osm.pbf.md5 && exec python3 -m http.server 8088 >/dev/null 2>&1) &
+  (cd /tmp/osm && for f in region delaware-latest; do md5sum $f.osm.pbf > $f.osm.pbf.md5; done && exec python3 -m http.server 8088 >/dev/null 2>&1) &
   sleep 1; echo "LOCATION_OSM_PBF_URL=http://172.17.0.1:8088/region.osm.pbf" >> .env
+  echo "LOCATION_US_EXTRACTS_URL=http://172.17.0.1:8088" >> .env
 fi
+sed -i 's|^LOCATION_EXTRA_AREAS=.*|LOCATION_EXTRA_AREAS=delaware/kent-county|' .env
 location/setup.sh
 
 echo "── 3. Start behind Traefik, with a password prompt standing in for Authelia"
@@ -151,6 +153,23 @@ sleep 10
 web -u test:test "https://$HOST/api/v1/imports?api_key=$api" | jq -r '.[]|[.name,.source,.status,.points_count,.error_message]|@tsv' | tee /tmp/imports.tsv
 expect "imports with points" "$(sql 'select count(distinct import_id) from points where import_id is not null')" 3
 
+echo "── 7b. Extra areas: one county of Delaware has map data, its neighbour does not"
+pois() { docker exec location-app wget -qO- "http://location-geocoder:2322/reverse?lon=$1&lat=$2&radius=3&limit=5&osm_tag=amenity:restaurant" | jq '.features|length'; }
+[[ "$(pois -75.524 39.158)" -gt 0 ]] && ok "restaurants found in the listed county" || fail "listed county has no places"
+expect "restaurants in the county not listed" "$(pois -75.385 38.690)" 0
+tile() { web -u test:test -o /dev/null -w '%{size_download}' "https://$HOST/basemap/$1.mvt"; }
+[[ "$(tile 14/4754/6252)" -gt 1000 ]] && ok "map detail in the listed county" || fail "no map detail in the listed county"
+[[ "$(tile 14/4761/6279)" -lt 1000 ]] && ok "no map detail in the county not listed" || fail "county cut did not apply to the map"
+stay() { for m in 00 05 10 15 20 25 30 35; do point "$1" "$2:$m"; done; }
+day=$(date -u -d '3 days ago' +%F)
+{ stay "-75.5240 39.1580" 10; stay "-75.3850 38.6900" 15; } > /tmp/track.jsonl; send
+rails_run "VisitSuggestingJob.perform_now(user_id: User.first.id, start_at: '${day}T00:00:00Z', end_at: '${day}T23:59:59Z')"
+sleep 5; location/setup.sh missing | tee /tmp/missing
+grep -q 'delaware/sussex-county' /tmp/missing && ok "visited county without map data is listed" || fail "missing county not listed"
+grep -q 'delaware/kent-county' /tmp/missing && fail "covered county listed as missing" || ok "covered county is not listed"
+grep -qE '[0-9]+\.[0-9]{2}' /tmp/missing && fail "coordinates in the list" || ok "the list has no coordinates"
+day=$(date -u -d yesterday +%F)
+
 echo "── 8. Full export"
 rails_run "Users::ExportData.new(User.first).export; e = User.first.exports.last; puts \"export #{e.status} #{e.file.byte_size > 0}\"" | tee /tmp/export
 grep -q "export completed true" /tmp/export && ok "full export written" || fail "export"
@@ -176,7 +195,7 @@ echo "── 12. Rate limit"
 for _ in $(seq 80); do code -X POST -H "$J" -d '{}' "$U"; echo; done | sort | uniq -c | tee /tmp/rate; grep -q 429 /tmp/rate && ok "rate limit applies" || fail "no rate limit"
 
 echo "── 13. No coordinates in container logs"
-for c in location-app location-gateway location-geocoder location-tiles traefik; do docker logs "$c" 2>&1 | grep -E '43\.7[0-9]{2}|[?&]lat=' | head -3 | sed "s/^/$c: /" || true; done | tee /tmp/leak
+for c in location-app location-gateway location-geocoder location-tiles traefik; do docker logs "$c" 2>&1 | grep -E '43\.7[0-9]{2}|38\.690|39\.158|[?&]lat=' | head -3 | sed "s/^/$c: /" || true; done | tee /tmp/leak
 [[ ! -s /tmp/leak ]] && ok "logs are clean" || fail "coordinates in logs"
 
 docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'; sudo sh -c 'du -sh /srv/location/*' ; docker images --format '{{.Size}}\t{{.Repository}}' | sort -u
