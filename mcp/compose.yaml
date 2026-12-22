@@ -1,0 +1,304 @@
+# MCP Stack - Claude connectors behind one sign-in: Pomerium, Oura MCP
+# Usage: ./nova.sh up mcp   (or: docker compose -f mcp/compose.yaml up -d)
+# Requires .env file for: NOVA_DOMAIN, TZ, POMERIUM_*, OURA_*, COMPOSE_PROFILES
+# Runbooks: context/mcp.md (this stack, adding another MCP), context/oura-mcp.md (setup)
+#
+#   Claude -> Traefik -> pomerium -> mcp-token-proxy -> oura-mcp -> Oura
+#              (TLS)    (Authelia     (adds the static
+#                        sign-in)      token)
+#
+# OPT-IN: every service has a profile, so nothing here exists for nova.sh (up, heal,
+# reconcile) until .env has COMPOSE_PROFILES=mcp. Variables use soft `:-` defaults on
+# purpose: compose checks `:?` guards even for inactive profiles.
+
+name: mcp
+
+networks:
+  # Traefik <-> pomerium only. Created by nova.sh.
+  traefik_mcp:
+    external: true
+    name: "traefik_mcp"
+  # pomerium <-> mcp-token-proxy ONLY. The proxy trusts whoever can reach it, so never
+  # attach anything else. No internet access.
+  gateway:
+    internal: true
+  # mcp-token-proxy <-> oura-mcp. Not internal: oura-mcp must reach Oura's API.
+  oura: {}
+
+# Shared by oura-mcp (the server) and oura-mcp-auth (the one-time sign-in) so both
+# always run the same image with the same lockdown.
+x-oura-mcp: &oura-mcp
+  # Digest of the image CI built from reviewed commit 000321b. The build attestation
+  # was checked against that commit; redo that check before changing this line
+  # (context/oura-mcp.md "Updating the image"). The tag is only for readers: Docker uses the
+  # digest.
+  image: "ghcr.io/halmsascha/oura-mcp:sha-000321b7f23ebcc735494be4f29e5f0f3ccd460d@sha256:7deb82540c80525c1a6f06f7c4d086f15b7c0b7bd760ea40844f227cb6630fa9"
+  user: "1000:1000"
+  read_only: true
+  tmpfs:
+    - "/tmp:size=16m,mode=1777,noexec,nosuid,nodev"
+  cap_drop:
+    - "ALL"
+  security_opt:
+    - "no-new-privileges:true"
+  mem_limit: "256m"
+  pids_limit: 64
+  volumes:
+    - "oura_mcp_data:/data"   # tokens.json: the only writable path that persists
+
+services:
+
+  # The only public service in the stack. Speaks OAuth to Claude, sends you to Authelia
+  # to sign in (2FA), and checks every request.
+  pomerium:
+    container_name: "pomerium"
+    profiles: ["mcp"]
+    image: "pomerium/pomerium:v0.34.4@sha256:640d7a664424f34827b88309800043fa2cb16c3c5839ced7cb30a55ce2bf01b7"
+    # The image's built-in `nonroot` user. Everything outside its home and /tmp belongs
+    # to root. `read_only: true` isn't possible: compose refuses inline configs with it.
+    user: "65532:65532"
+    environment:
+      - "HOME=/home/nonroot"
+      - "TZ=${TZ}"
+    configs:
+      - source: "pomerium"
+        target: "/pomerium/config.yaml"
+        uid: "65532"
+        gid: "65532"
+        mode: 0400
+    healthcheck:
+      test: ["CMD", "/bin/pomerium", "health"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    cap_drop:
+      - "ALL"
+    security_opt:
+      - "no-new-privileges:true"
+    mem_limit: "1g"
+    pids_limit: 512
+    labels:
+      traefik.enable: "true"
+      # Traefik's default provider network is traefik_default, which this isn't on.
+      traefik.docker.network: "traefik_mcp"
+      # NO authelia@file on either router: Claude calls from Anthropic's cloud, and
+      # Pomerium does the Authelia sign-in itself. Both routers list exact paths, so
+      # everything else (/healthz, Pomerium's own pages) gets Traefik's 404.
+      #
+      # 1. The connector: the MCP endpoint plus the OAuth endpoints Claude needs.
+      traefik.http.routers.oura-mcp.rule: "Host(`oura-mcp.${NOVA_DOMAIN}`) && (Path(`/mcp`) || Path(`/.well-known/oauth-authorization-server`) || Path(`/.well-known/oauth-protected-resource`) || Path(`/.well-known/oauth-protected-resource/mcp`) || Path(`/.pomerium/mcp/authorize`) || Path(`/.pomerium/mcp/token`) || Path(`/.pomerium/callback/`))"
+      traefik.http.routers.oura-mcp.entrypoints: "websecure"
+      traefik.http.routers.oura-mcp.tls: "true"
+      traefik.http.routers.oura-mcp.middlewares: "mcp-ratelimit@file"
+      traefik.http.routers.oura-mcp.service: "pomerium"
+      # 2. The sign-in hop between Pomerium and Authelia, shared by every MCP.
+      traefik.http.routers.mcp-auth.rule: "Host(`mcp-auth.${NOVA_DOMAIN}`) && (Path(`/.pomerium/sign_in`) || Path(`/oauth2/callback`))"
+      traefik.http.routers.mcp-auth.entrypoints: "websecure"
+      traefik.http.routers.mcp-auth.tls: "true"
+      traefik.http.routers.mcp-auth.middlewares: "mcp-ratelimit@file"
+      traefik.http.routers.mcp-auth.service: "pomerium"
+      traefik.http.services.pomerium.loadbalancer.server.port: "8080"
+      # Edge check: a request without a sign-in must get exactly 401. That proves DNS,
+      # TLS, Traefik and Pomerium are up, and alerts if the sign-in ever stops being
+      # enforced.
+      kuma.oura-mcp-gate.http.name: "Oura MCP (rejects requests without a sign-in)"
+      kuma.oura-mcp-gate.http.url: "https://oura-mcp.${NOVA_DOMAIN}/mcp"
+      kuma.oura-mcp-gate.http.accepted_statuscodes: '["401"]'
+      kuma.oura-mcp-gate.http.max_redirects: "0"
+      kuma.oura-mcp-gate.http.expiry_notification: "true"
+      kuma.oura-mcp-gate.http.parent_name: "edge"
+      # Notify only: read the release notes and security advisories before bumping.
+      wud.watch: "true"
+      wud.tag.include: "^v\\d+\\.\\d+\\.\\d+$"
+      wud.trigger.include: "discord.notify"
+    networks:
+      - "traefik_mcp"
+      - "gateway"
+    restart: "unless-stopped"
+    volumes:
+      # The image ships this directory owned by 65532, so the new volume is too.
+      - "pomerium_data:/home/nonroot"
+    # deliberately NO `ports:` — reachable only via Traefik
+
+  # Adds the static token oura-mcp demands. See Caddyfile for why.
+  mcp-token-proxy:
+    container_name: "mcp-token-proxy"
+    profiles: ["mcp"]
+    image: "caddy:2.11.9-alpine@sha256:003a97808e781aa9f7e75cc2f43d34d461099031faf5e20faefb9f61126836f0"
+    user: "1000:1000"
+    environment:
+      - "OURA_MCP_TOKEN=${OURA_MCP_TOKEN:-}"
+      - "TZ=${TZ}"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8001/healthz"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    read_only: true
+    tmpfs:
+      - "/tmp:size=16m,mode=1777,noexec,nosuid,nodev"
+    cap_drop:
+      - "ALL"
+    security_opt:
+      - "no-new-privileges:true"
+    mem_limit: "128m"
+    pids_limit: 64
+    labels:
+      wud.watch: "true"
+      wud.tag.include: "^2\\.\\d+\\.\\d+-alpine$"
+      wud.trigger.include: "discord.notify"
+    networks:
+      - "gateway"
+      - "oura"
+    restart: "unless-stopped"
+    volumes:
+      - "./Caddyfile:/etc/caddy/Caddyfile:ro"
+
+  # Oura Ring MCP (streamable HTTP): read-only sleep/readiness/activity data.
+  # With an empty OURA_MCP_TOKEN it refuses to start.
+  oura-mcp:
+    <<: *oura-mcp
+    container_name: "oura-mcp"
+    profiles: ["mcp"]
+    environment:
+      - "OURA_CLIENT_ID=${OURA_CLIENT_ID:-}"
+      - "OURA_CLIENT_SECRET=${OURA_CLIENT_SECRET:-}"
+      - "OURA_MCP_TOKEN=${OURA_MCP_TOKEN:-}"
+      # The Host header mcp-token-proxy sends. Anything else gets 421.
+      - "OURA_MCP_ALLOWED_HOSTS=oura-mcp"
+      - "OURA_MCP_TRANSPORT=http"
+      - "OURA_MCP_HOST=0.0.0.0"
+      - "OURA_MCP_PORT=8000"
+      - "OURA_TOKEN_STORE=/data/tokens.json"
+      - "TZ=${TZ}"
+    healthcheck:
+      # No curl/wget in the image. /healthz needs no token and is not routed publicly.
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
+      interval: 60s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    labels:
+      # Pinned by digest and updated by hand after a source review; upstream publishes
+      # no version tags for WUD to compare.
+      wud.watch: "false"
+    networks:
+      - "oura"
+    restart: "unless-stopped"
+
+  # One-time Oura sign-in. Never started by nova.sh (its profile is never enabled):
+  #   docker compose -f mcp/compose.yaml run --rm oura-mcp-auth
+  # Host network because the OAuth callback server binds localhost:8765 only, which a
+  # published port can't reach. That keeps it off the LAN; use an SSH tunnel.
+  oura-mcp-auth:
+    <<: *oura-mcp
+    profiles: ["oura-mcp-auth"]
+    command: ["auth"]
+    environment:
+      - "OURA_CLIENT_ID=${OURA_CLIENT_ID:-}"
+      - "OURA_CLIENT_SECRET=${OURA_CLIENT_SECRET:-}"
+      - "OURA_TOKEN_STORE=/data/tokens.json"
+      - "TZ=${TZ}"
+    healthcheck:
+      disable: true
+    labels:
+      wud.watch: "false"
+    network_mode: "host"
+    restart: "no"
+
+configs:
+  # Inline because Pomerium can't expand ${VAR} in its config file and this repo is
+  # public. Compose fills the values in when it creates the container, so after a change
+  # here or in .env: ./nova.sh recreate mcp pomerium
+  pomerium:
+    content: |
+      # Plain HTTP: Traefik terminates TLS on the private traefik_mcp network.
+      address: ":8080"
+      insecure_server: true
+
+      authenticate_service_url: "https://mcp-auth.${NOVA_DOMAIN}"
+      idp_provider: "oidc"
+      idp_provider_url: "https://auth.${NOVA_DOMAIN}"
+      idp_client_id: "pomerium"
+      idp_client_secret: "${POMERIUM_IDP_CLIENT_SECRET:-}"
+      idp_scopes: ["openid", "profile", "email", "groups", "offline_access"]
+
+      shared_secret: "${POMERIUM_SHARED_SECRET:-}"
+      cookie_secret: "${POMERIUM_COOKIE_SECRET:-}"
+      # Also the lifetime of the access tokens Claude gets. Must stay shorter than the
+      # 2h token lifespans in authelia/configuration.yml (reason given there).
+      cookie_expire: "1h"
+
+      # Sessions survive a restart, so Claude doesn't have to sign in again.
+      databroker_storage_type: "file"
+      databroker_storage_connection_string: "file:///home/nonroot/databroker"
+
+      # Only apps that identify themselves with a claude.ai address may ask for access.
+      # Open self-registration is off.
+      mcp_allowed_client_id_domains: ["claude.ai"]
+      runtime_flags:
+        mcp: true
+        mcp_dynamic_client_registration: false
+        routes_portal: false
+        product_analytics: false
+
+      # Audit log: who called which tool. Never add mcp-tool-parameters or body.
+      authorize_log_fields:
+        - "request-id"
+        - "method"
+        - "host"
+        - "path"
+        - "user"
+        - "email"
+        - "session-id"
+        - "mcp-method"
+        - "mcp-tool"
+
+      routes:
+        - name: "oura"
+          from: "https://oura-mcp.${NOVA_DOMAIN}"
+          to: "http://mcp-token-proxy:8001"
+          path: "/mcp"
+          mcp:
+            server:
+              path: "/mcp"
+              max_request_bytes: 65536
+          policy:
+            - allow:
+                and:
+                  - claim/groups: "admins"
+            # Only the read-only tools reviewed at commit 000321b. A tool added by a
+            # later image stays blocked until it is listed here.
+            - deny:
+                and:
+                  - mcp_tool:
+                      not_in:
+                        - "get_activity"
+                        - "get_event_window"
+                        - "get_heart_health"
+                        - "get_heartrate"
+                        - "get_personal_info"
+                        - "get_readiness"
+                        - "get_resilience"
+                        - "get_ring_configuration"
+                        - "get_sessions"
+                        - "get_sleep"
+                        - "get_sleep_detail"
+                        - "get_spo2"
+                        - "get_status"
+                        - "get_stress"
+                        - "get_tags"
+                        - "get_workouts"
+
+volumes:
+
+  # Sessions and Authelia refresh tokens. Deleting it signs every connector out.
+  # Don't back it up.
+  pomerium_data: {}
+
+  # Oura OAuth tokens in plain text. NEVER back up or restore: refresh tokens are
+  # single-use, so an old copy is dead and can invalidate the live one. Recovery is
+  # signing in again (context/oura-mcp.md).
+  oura_mcp_data: {}

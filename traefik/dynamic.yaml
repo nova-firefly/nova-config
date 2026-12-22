@@ -21,6 +21,9 @@
 #                               not a browser); the MCP's own bearer token is the
 #                               auth, and this middleware adds rate limiting as
 #                               defence-in-depth. See context/actual-mcp.md.
+#   mcp-ratelimit@file        - Much stricter rate limit for the PUBLIC mcp stack (sign-in,
+#                               OAuth and MCP endpoints). Pomerium is the auth there,
+#                               not authelia@file. See context/mcp.md.
 #   sablier-movienight-test@file
 #                             - Intentional multi-container group: the frontend
 #                               and backend of the movienight-test CI stack wake
@@ -66,6 +69,15 @@ http:
       rateLimit:
         average: 100
         burst: 200
+
+    # Rate limit for the public mcp stack: 1 request/s sustained per client IP
+    # (actual-mcp-sse allows 100/s). A tool call is one or two requests and a full
+    # sign-in about ten, so the burst of 30 covers both.
+    mcp-ratelimit:
+      rateLimit:
+        average: 60
+        period: "1m"
+        burst: 30
 
     sablier-stirling-pdf:
       plugin:
