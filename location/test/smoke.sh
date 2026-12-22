@@ -183,6 +183,12 @@ if location/setup.sh auto > /tmp/noimage 2>&1; then fail "missing image not noti
 mv location/compose.yaml.bak location/compose.yaml
 grep -q 'AUTO: FAILED, could not download the image iboates/osmium:1.19.0' /tmp/noimage && ok "a missing image is reported before downloading" || { cat /tmp/noimage; fail "unclear message for a missing image"; }
 ! grep -q 'Map tiles' /tmp/noimage && ok "nothing was downloaded" || fail "downloads started without the image"
+# The map must switch even when a later step fails: here the place files cannot be downloaded
+if bash -c 'sed "s|^run location-fetch osm\$|echo \"made-up failure\"; exit 1|" location/setup.sh > location/setup-broken.sh && bash location/setup-broken.sh auto' > /tmp/broken 2>&1; then fail "made-up failure not triggered"; fi
+rm -f location/setup-broken.sh; grep -q 'made-up failure' /tmp/broken || { cat /tmp/broken; fail "stopped somewhere else"; }
+for _ in $(seq 10); do [[ "$(tile 14/4770/6281)" -gt 1000 ]] && break; sleep 2; done
+[[ "$(tile 14/4770/6281)" -gt 1000 ]] && ok "the new map is in use although the update failed later" || fail "map waits for the place index"
+expect "places still come from the old index" "$(pois -75.385 38.690)" 0
 location/setup.sh auto | tee /tmp/auto; grep -q 'AUTO: added 1 new counties' /tmp/auto && ok "the new county was added" || fail "auto did not add it"
 grep -qiE 'delaware|sussex' /tmp/auto && fail "auto output names the place" || ok "auto output has counts only"
 [[ "$(pois -75.385 38.690)" -gt 0 ]] && ok "restaurants found in the new county" || fail "new county has no places"

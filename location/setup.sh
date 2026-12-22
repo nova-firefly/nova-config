@@ -206,6 +206,9 @@ while read -r name how; do
 done < "$work/tiles"
 mapfile -t pieces < <(run location-fetch pieces)
 tiles merge "${pieces[@]}" /build/basemap.pmtiles
+# Switch the map now: it does not depend on the slow steps below, which may still fail.
+run location-fetch publish-tiles
+if [[ -n "$(docker ps -q -f name=^location-tiles$)" ]]; then docker restart location-tiles >/dev/null; fi
 
 step "OpenStreetMap extracts"
 run location-fetch osm
@@ -225,12 +228,11 @@ done
 run location-geocoder-import
 cleanup
 
-step "Switching to the new data"
+step "Switching to the new place index"
 geocoder_up=$(docker ps -q -f name=^location-geocoder$)
 [[ -n "$geocoder_up" ]] && docker stop location-geocoder >/dev/null
-run location-fetch publish-tiles
 run location-fetch publish-geocoder
-if [[ -n "$geocoder_up" ]]; then docker start location-geocoder >/dev/null; docker restart location-tiles >/dev/null; fi
+if [[ -n "$geocoder_up" ]]; then docker start location-geocoder >/dev/null; fi
 
 if [[ -n "$geocoder_up" && -n "$(docker ps -q -f name=^location-app$)" ]]; then
   for _ in $(seq 60); do [[ "$(docker inspect -f '{{.State.Health.Status}}' location-geocoder)" == healthy ]] && break; sleep 5; done

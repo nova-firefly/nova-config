@@ -242,7 +242,8 @@ Install once: `sudo ./host-scripts/install-nova-location-areas.sh`. At 02:40 it 
 
 1. compares visits with public county boundaries, on nova only, and stops if nothing is new;
 2. downloads the **state** files, cuts out the new counties and keeps only those;
-3. rebuilds the place index (as long as the first setup took) while the old one keeps working;
+3. switches to the new map, then rebuilds the place index (as long as the first setup took) while
+   the old index keeps working;
 4. looks up the GPS points in the new counties again, then re-runs visit detection, so earlier
    visits there get their venue. Confirmed visits are not touched. Until then such a visit shows
    nothing, or a town or county name.
@@ -353,7 +354,8 @@ that the phone stopped sending: look at the map now and then.
 | Claude: "access denied" for a tool | intended for everything except `search_visits` |
 | `network location_mcp ... could not be found` | Compose was run directly before `nova.sh` made the network: `./nova.sh up location` |
 | Map update fails with "Docker Hub limit?" | too many requests from this address in the last hour, often WUD after several recreates. The next nightly run tries again |
-| Map is blank | `setup.sh` not finished, or outside `LOCATION_MAP_BBOX` and `LOCATION_EXTRA_AREAS` |
+| Map is blank in some places | no map data there: detail exists for the main region and counties already added. The tile server answers 204 for the rest |
+| Map is blank everywhere | `setup.sh` not finished, or outside `LOCATION_MAP_BBOX` and `LOCATION_EXTRA_AREAS` |
 | `location-geocoder` restarts | `setup.sh` not finished: no `photon.jar` or index |
 | Visits have no names | in a county not added yet (`location/setup.sh missing`), or the geocoder was down. Settings → Background jobs → "Start reverse geocoding" |
 | Wrong venue in a dense street | open the visit and pick from the nearby places |
