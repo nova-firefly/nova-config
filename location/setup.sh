@@ -28,6 +28,17 @@ rails_run() { # the app key is a secret file, so `docker exec` has to load it it
   docker exec -u 1000 location-app sh -c 'export SECRET_KEY_BASE="$(cat /run/secrets/location_secret_key_base)"; exec bundle exec rails runner "$1"' sh "$1"
 }
 
+# Before any big download: Docker Hub allows 100 requests an hour without an account, and
+# WUD shares that allowance.
+get_images() {
+  local image images
+  images=$(docker compose --profile location-setup config --images | sort -u)
+  for image in $images; do
+    docker image inspect "$image" >/dev/null 2>&1 && continue
+    docker pull -q "$image" >/dev/null || { echo "AUTO: FAILED, could not download the image ${image%%@*} (Docker Hub limit?)"; exit 1; }
+  done
+}
+
 one_at_a_time() { exec 9<setup.sh; flock -n 9 || { echo "AUTO: skipped, another setup run is active"; exit 0; }; }
 
 sizes() {
@@ -164,6 +175,9 @@ if [[ "${1:-all}" == "auto" ]]; then
 else
   run location-fetch forget   # drop cached map data so everything below is fresh
 fi
+
+step "Container images"
+get_images
 
 step "Geocoder program, map fonts and icons"
 run location-fetch photon

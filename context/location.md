@@ -352,6 +352,7 @@ that the phone stopped sending: look at the map now and then.
 | Claude is signed in but `search_visits` fails | `LOCATION_MCP_KEY` differs or is empty: recreate `location-gateway` and `mcp-token-proxy`. Or this stack is down |
 | Claude: "access denied" for a tool | intended for everything except `search_visits` |
 | `network location_mcp ... could not be found` | Compose was run directly before `nova.sh` made the network: `./nova.sh up location` |
+| Map update fails with "Docker Hub limit?" | too many requests from this address in the last hour, often WUD after several recreates. The next nightly run tries again |
 | Map is blank | `setup.sh` not finished, or outside `LOCATION_MAP_BBOX` and `LOCATION_EXTRA_AREAS` |
 | `location-geocoder` restarts | `setup.sh` not finished: no `photon.jar` or index |
 | Visits have no names | in a county not added yet (`location/setup.sh missing`), or the geocoder was down. Settings → Background jobs → "Start reverse geocoding" |
