@@ -119,7 +119,7 @@ Then add DNS rewrites for `NOVA_DOMAIN` and `*.NOVA_DOMAIN` → nova's LAN IP (F
 
 **Config files (bind-mounted):** sit alongside `compose.yaml` inside the `authelia/` dir
 - `./configuration.yml` (i.e. `authelia/configuration.yml`) — Main config (read-only); uses Go template syntax via `X_AUTHELIA_CONFIG_FILTERS=template`
-- `./users_database.yml` (i.e. `authelia/users_database.yml`) — User accounts (writable — Authelia updates on password change)
+- `./users_database.local.yml` (i.e. `authelia/users_database.local.yml`) — User accounts (writable — Authelia updates on password change). **Gitignored, exists only on the host**: this repo is public, so never commit it. Template: `users_database.example.yml`
 
 **Middleware reference:** `authelia@file` — defined in `traefik/dynamic.yaml`; add to any router with: `traefik.http.routers.<name>.middlewares: "authelia@file"`
 
@@ -142,8 +142,9 @@ Then add DNS rewrites for `NOVA_DOMAIN` and `*.NOVA_DOMAIN` → nova's LAN IP (F
 # Generate secrets
 openssl rand -hex 64  # run 3x for JWT_SECRET, SESSION_SECRET, STORAGE_ENCRYPTION_KEY
 
-# Generate password hash (replace placeholder in authelia/users_database.yml — alongside compose.yaml)
-docker run --rm authelia/authelia:4 authelia crypto hash generate argon2 --password 'YourPassword'
+# Create the users file (gitignored), then replace its placeholder hash and email
+cp authelia/users_database.example.yml authelia/users_database.local.yml
+docker run --rm -it authelia/authelia:4 authelia crypto hash generate argon2  # prompts for the password
 
 # Create volumes
 docker volume create authelia_data && docker volume create authelia_redis
