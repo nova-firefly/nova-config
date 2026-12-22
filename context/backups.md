@@ -41,8 +41,9 @@ SFTP-only, and `set_modtime=false`). The desktop side is plain OpenSSH, unchange
 
 The desktop is **not always on**. The design for that:
 - Plans run **every 2 hours**. Each run starts by checking that the desktop answers on port
-  22. If it doesn't, the run is **cancelled quietly** (no error, no alert). A backup
-  therefore happens within about 2 h of the PC being on.
+  22. If it doesn't, the run is **cancelled**: no restic run and no alert, though Backrest
+  still lists it as a failed task with reason `cancel`, so expect a column of those while
+  the PC is off. A backup therefore happens within about 2 h of the PC being on.
 - If the PC sleeps mid-backup, `RCLONE_TIMEOUT=2m` (I/O idle timeout) drops the connection
   instead of hanging. The repo's **Auto Unlock** clears the stale restic lock. Restic
   only commits a snapshot at the end, so an interrupted run loses nothing.
