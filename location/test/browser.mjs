@@ -19,7 +19,7 @@ page.on("response", (r) => answered.push(`${r.status()} ${r.url()}`))
 page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) blocked.push(m.text().slice(0, 300)) })
 
 if (mode === "setup") {
-  await page.goto(`${origin}/setup`)
+  await page.goto(`${origin}/setup/new`)
   await page.fill('[name="user[email]"]', login.email)
   await page.fill('[name="user[password]"]', login.password)
   await page.fill('[name="user[password_confirmation]"]', login.password)
