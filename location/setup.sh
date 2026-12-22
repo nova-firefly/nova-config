@@ -54,17 +54,23 @@ sizes() {
   fi
 }
 
+psql_app() { docker exec -i location-db psql -U location -d location -qAt -v ON_ERROR_STOP=1; }
+
+# SQL that loads "name <tab> covered <tab> shape" lines into the temp table `county`.
+load_counties() {
+  echo "CREATE TEMP TABLE raw (area text, covered boolean, shape text);"
+  echo "COPY raw FROM STDIN;"; cat "$1"; echo '\.'
+  echo "CREATE TEMP TABLE county AS SELECT area, covered, ST_SetSRID(ST_GeomFromGeoJSON(shape), 4326) AS geom FROM raw;"
+  echo "CREATE INDEX ON county USING gist (geom); ANALYZE county;"
+}
+
 # "visits|state/county" for visited counties without map data, most visited first; "-" is
 # outside the US. Runs entirely on this machine and returns names and counts, no coordinates.
 uncovered() {
   run location-fetch boundaries > "$work/shapes"
   {
-    echo "CREATE TEMP TABLE raw (area text, covered boolean, shape text);"
-    echo "COPY raw FROM STDIN;"; cat "$work/shapes"; echo '\.'
+    load_counties "$work/shapes"
     cat <<'SQL'
-CREATE TEMP TABLE county AS SELECT area, covered, ST_SetSRID(ST_GeomFromGeoJSON(shape), 4326) AS geom FROM raw;
-CREATE INDEX ON county USING gist (geom);
-ANALYZE county;
 CREATE TEMP TABLE stop AS
   SELECT coalesce(p.lonlat::geometry,
                   (SELECT ST_Centroid(ST_Collect(pt.lonlat::geometry)) FROM points pt WHERE pt.visit_id = v.id)) AS geom
@@ -75,7 +81,30 @@ FROM stop s LEFT JOIN county c ON ST_Intersects(c.geom, s.geom)
 WHERE s.geom IS NOT NULL AND c.covered IS NOT TRUE
 GROUP BY c.area ORDER BY count(*) DESC, c.area;
 SQL
-  } | docker exec -i location-db psql -U location -d location -qAt -v ON_ERROR_STOP=1
+  } | psql_app
+}
+
+# Dawarich looks each GPS point up once and picks a visit's venue from the stored answers, so
+# points in the new counties have to forget their "nothing found" and be looked up again.
+relookup() {
+  local left last=-1 stuck=0
+  awk -F'\t' 'NR==FNR{want[$1]; next} $1 in want' "$work/picked" "$work/shapes" > "$work/new-shapes"
+  {
+    load_counties "$work/new-shapes"
+    echo "UPDATE points p SET reverse_geocoded_at = NULL, geodata = '{}' FROM county c WHERE ST_Intersects(c.geom, p.lonlat::geometry);"
+  } | psql_app
+  rails_run 'Point.not_reverse_geocoded.complete.in_batches(of: 1000) do |batch|
+    ids = batch.pluck(:id)
+    Sidekiq.redis { |r| r.pipelined { |p| ids.each { |id| p.del(Point.geocode_dedup_key(id)) } } }
+    ActiveJob.perform_all_later(ids.map { |id| ReverseGeocodingJob.new("Point", id, force: true) })
+  end'
+  while (( stuck < 60 )); do   # give up after 10 minutes without progress
+    left=$(psql_app <<< "SELECT count(*) FROM points WHERE reverse_geocoded_at IS NULL AND timestamp IS NOT NULL AND lonlat IS NOT NULL")
+    (( left == 0 )) && return
+    if (( left == last )); then stuck=$((stuck + 1)); else stuck=0; last=$left; fi
+    sleep 10
+  done
+  echo "Lookups stopped with ${left} points left; Dawarich retries them every night"
 }
 
 missing() {
@@ -197,6 +226,7 @@ fi
 
 if [[ "${1:-all}" == "auto" ]]; then
   step "Naming past visits"
+  relookup
   # Re-detects the whole history in the background. Visits you confirmed or edited are kept.
   rails_run 'User.ids.each { |id| Visits::UserRedetectJob.perform_later(id) }'
   echo "AUTO: added ${added} new counties"

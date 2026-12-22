@@ -243,7 +243,9 @@ Install once: `sudo ./host-scripts/install-nova-location-areas.sh`. At 02:40 it 
 1. compares visits with public county boundaries, on nova only, and stops if nothing is new;
 2. downloads the **state** files, cuts out the new counties and keeps only those;
 3. rebuilds the place index (as long as the first setup took) while the old one keeps working;
-4. re-runs visit detection so earlier visits there get names. Confirmed visits are not touched.
+4. looks up the GPS points in the new counties again, then re-runs visit detection, so earlier
+   visits there get their venue. Confirmed visits are not touched. Until then such a visit shows
+   nothing, or a town or county name.
 
 It queues at most about 5 GB of new states per night, most visited first, and continues the next
 night. It skips a night with under 5 GB of RAM free, and fails with a push message when disk is
