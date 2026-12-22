@@ -8,7 +8,6 @@ cd "$(dirname "$0")/../.."
 [[ ! -e .env ]] || { echo ".env exists, refusing"; exit 1; }
 
 HOST=location.nova.test
-C="docker compose -f location/compose.yaml"
 ok()   { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; exit 1; }
 expect() { [[ "$2" == "$3" ]] && ok "$1 ($2)" || fail "$1: got '$2', wanted '$3'"; }
@@ -47,7 +46,7 @@ docker run -d --name traefik --network traefik_default -p 443:443 \
   --providers.docker.exposedByDefault=false --providers.docker.network=traefik_default \
   --providers.file.directory=/dyn --entrypoints.websecure.address=:443 >/dev/null
 ./nova.sh up location
-for i in $(seq 90); do
+for _ in $(seq 90); do
   bad=$(docker ps -a --filter name=location- --format '{{.Names}} {{.Status}}' | grep -vE 'healthy\)|location-tiles .*Up|location-backup' | grep -v unhealthy || true)
   [[ -z "$bad" ]] && break; sleep 10
 done
@@ -123,7 +122,7 @@ cat > /tmp/walk.gpx <<'GPX'
 GPX
 echo '{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[7.4215,43.7355]},"properties":{"timestamp":1741000000}},{"type":"Feature","geometry":{"type":"Point","coordinates":[7.4216,43.7356]},"properties":{"timestamp":1741000060}}]}' > /tmp/points.geojson
 for f in Timeline.json walk.gpx points.geojson; do expect "import $f accepted" "$(code -u test:test -F "file=@/tmp/$f" "https://$HOST/api/v1/imports?api_key=$api")" 201; done
-for i in $(seq 30); do [[ "$(sql 'select count(*) from imports where processed=0 or processed is null')" == 0 ]] && break; sleep 3; done
+for _ in $(seq 30); do [[ "$(sql 'select count(*) from imports where processed=0 or processed is null')" == 0 ]] && break; sleep 3; done
 sleep 10
 web -u test:test "https://$HOST/api/v1/imports?api_key=$api" | jq -r '.[]|[.name,.source,.status,.points_count,.error_message]|@tsv' | tee /tmp/imports.tsv
 expect "imports with points" "$(sql 'select count(distinct import_id) from points where import_id is not null')" 3
@@ -141,7 +140,7 @@ docker exec location-backup sh -c 'head -c 8 $(ls /backup/*.db.enc | tail -1)' |
 location/restore-test.sh | tee /tmp/restore; grep -q "RESTORE TEST PASSED" /tmp/restore && ok "restore test" || fail "restore test"
 
 echo "── 11. Rate limit"
-for i in $(seq 80); do code -X POST -H "$J" -d '{}' "$U"; echo; done | sort | uniq -c | tee /tmp/rate; grep -q 429 /tmp/rate && ok "rate limit applies" || fail "no rate limit"
+for _ in $(seq 80); do code -X POST -H "$J" -d '{}' "$U"; echo; done | sort | uniq -c | tee /tmp/rate; grep -q 429 /tmp/rate && ok "rate limit applies" || fail "no rate limit"
 
 echo "── 12. No coordinates in container logs"
 for c in location-app location-gateway location-geocoder location-tiles traefik; do docker logs "$c" 2>&1 | grep -E '43\.7[0-9]{2}|lat=' | head -3 | sed "s/^/$c: /"; done | tee /tmp/leak
