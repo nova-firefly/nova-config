@@ -133,6 +133,8 @@ server {
         proxy_set_header Authorization "Bearer ${LOCATION_DAWARICH_API_KEY}";
         proxy_set_header Cookie "";
         proxy_set_header X-Forwarded-Proto https;
+        # mcp-token-proxy adds its own name here, and Dawarich refuses unknown hosts.
+        proxy_set_header X-Forwarded-Host "";
         proxy_hide_header Set-Cookie;
         proxy_pass $app/api/v1/mcp;
     }
