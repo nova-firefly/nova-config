@@ -20,7 +20,7 @@ trap on_exit EXIT
 echo "── 1. Merged but not configured: nova.sh must skip the stack and succeed"
 cp .env.example .env
 sed -i -E 's/^(NOVA_DOMAIN)=.*/\1=nova.test/; s/^NTFY_TOPIC=.*/NTFY_TOPIC=/; s/^NOVA_CONFIG_PATH=.*//' .env
-./nova.sh up location | tee /tmp/out; grep -q "opt-in and not enabled" /tmp/out && ok "skipped without .env values" || fail "not skipped"
+./nova.sh up location | tee /tmp/out; grep -q "location: no active services" /tmp/out && ok "skipped without .env values" || fail "not skipped"
 [[ -z "$(docker ps -aq -f name=location-)" ]] && ok "no containers created"
 
 echo "── 2. Setup with the demo region"

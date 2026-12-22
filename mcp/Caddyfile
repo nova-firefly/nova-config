@@ -1,0 +1,32 @@
+# mcp-token-proxy: adds each MCP server's own static token on the way in.
+#
+# Why it exists: Pomerium always strips the Authorization header on MCP routes and can't
+# add one back (v0.34.4), but oura-mcp refuses to run without a token.
+#
+# It does NOT check who is calling. Only Pomerium shares its `gateway` network, and that
+# must stay true: anything else on it could read the data without signing in.
+{
+	admin off
+	auto_https off
+	persist_config off
+}
+
+# Oura. One port per MCP server.
+http://:8001 {
+	handle /mcp {
+		reverse_proxy oura-mcp:8000 {
+			header_up Host "oura-mcp"
+			header_up Authorization "Bearer {env.OURA_MCP_TOKEN}"
+			# Who you are is Pomerium's business; the MCP server doesn't need it.
+			header_up -X-Pomerium-Jwt-Assertion
+			# Stream responses as they arrive.
+			flush_interval -1
+		}
+	}
+	handle /healthz {
+		respond "ok" 200
+	}
+	handle {
+		respond 404
+	}
+}

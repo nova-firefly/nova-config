@@ -267,6 +267,14 @@ networks:
     name: "traefik_default"
 ```
 
+### Dedicated Traefik network (public service with sensitive data)
+On `traefik_default` every container can reach every other one directly, skipping Traefik. To
+avoid that, give the service its own external network, attach only it and `traefik`, add an
+`ensure_*_network` call in `nova.sh`, and set `traefik.docker.network: "<network>"` on the
+service (Traefik defaults to `traefik_default`). Pick a name that sorts after `traefik_default`
+so Traefik's default gateway doesn't move. Traefik must be recreated to join. Example:
+`traefik_mcp` (`context/mcp.md`).
+
 ### Internal-only network (DB isolation)
 ```yaml
 networks:
@@ -316,6 +324,15 @@ Each compose file begins with a comment block:
   analysis) actually ran 20:00–23:00 Mountain and competed with prime-time transcodes.
   Audit with: `grep -L 'TZ=' */compose.yaml` and check per-service inside each file.
 
+### Opt-in services (compose profiles)
+A new service that needs secrets not yet in the host's `.env` gets
+`profiles: ["<name>"]` and soft `${VAR:-}` defaults, and is switched on with
+`COMPOSE_PROFILES=<name>` in `.env`. Don't use `${VAR:?}` for it: compose checks that guard
+even for inactive profiles, so one missing value breaks every command on the stack, and
+heal/reconcile skip the stack silently. A stack may be entirely opt-in: `nova.sh`
+skips it while it has no active services. Examples: `mcp`, `location`. All
+stacks share one comma-separated line: `COMPOSE_PROFILES=mcp,location`.
+
 ### Secrets that `docker inspect` must not show
 
 Container environments are readable through `docker inspect` from the dev containers. For a key
@@ -363,11 +380,9 @@ secrets:
 3. Add env vars to `.env.example` with `# Stack: name` annotation
 4. Update `context/stacks.md`
 
-**Opt-in stack** (needs `.env` values before it can start): reconcile runs `up` on every stack
-within 15 minutes of a merge reaching the host. Give every service `profiles: ["<name>"]` and let
-the user enable it with `COMPOSE_PROFILES=<name>` in `.env`. `nova.sh up` skips a stack that has no
-enabled services. Use `${VAR:-}` rather than `${VAR:?}`, which fails even when the profile is off.
-`COMPOSE_PROFILES` is one comma-separated line shared by all stacks. Precedent: `location`.
+If the stack needs `.env` values before it can start, make it opt-in: see "Opt-in services
+(compose profiles)" above. Reconcile runs `up` on every stack within 15 minutes of a merge
+reaching the host.
 
 ## On-Demand Container Spin-Up (Sablier)
 

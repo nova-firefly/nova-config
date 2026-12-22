@@ -1,6 +1,6 @@
 # Dev Stack - Claude Dev (Claude Code remote-control)
 # Usage: ./nova.sh up dev   (or: docker compose -f dev/compose.yaml up -d)
-# Requires .env file for: GH_TOKEN, NOVA_DOMAIN, NOVA_HOSTNAME, TZ (optional: BESZEL_*)
+# Requires .env file for: GH_TOKEN, NOVA_DOMAIN, NOVA_HOSTNAME, TZ (optional: BESZEL_*, HA_TOKEN, HA_URL)
 # NOTE: `up`/`update` do NOT rebuild build: services. Use ./nova.sh recreate dev <svc>.
 
 name: dev
@@ -53,6 +53,11 @@ services:
     container_name: "claude-dev"
     environment:
       - "GH_TOKEN=${GH_TOKEN}"
+      # Home Assistant REST/WebSocket API. HA runs with network_mode: host, so it is
+      # reached via the host LAN IP, not a compose network. Long-lived tokens carry
+      # the full rights of the HA user that created them (HA has no scoped tokens).
+      - "HA_URL=${HA_URL:-http://192.168.0.23:8123}"
+      - "HA_TOKEN=${HA_TOKEN:-}"
       # Git talks to GitHub over HTTPS only, authenticated by GH_TOKEN via the
       # `gh auth git-credential` helper in the mounted .gitconfig. The checkouts
       # in /repos keep their git@github.com: remotes (the volume is shared with
