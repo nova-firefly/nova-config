@@ -8,13 +8,14 @@ All stacks managed via `./nova.sh` (the `nova` command from the dev containers);
 |-------|------|----------|
 | infra | infra/compose.yaml | traefik, homepage, arcane, duckdns, glances, beszel, beszel-agent, volume-sharer, wud, socket-proxy, socket-proxy-sablier, sablier, runners-socket-proxy, nova-config-sync, runner-nova-config, runner-movienight |
 | dns | dns/compose.yaml | adguard, certs-dumper |
+| tailscale | tailscale/compose.yaml | tailscale |
 | authelia | authelia/compose.yaml | authelia, redis |
 | media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, metube, decluttarr, recyclarr, homescreen-hero |
 | immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools, immich-pet-tagger |
 | home | home/compose.yaml | homeassistant, zwave-js-ui, music-assistant, matter-server |
 | movienight | movienight/compose.yaml | movienight-frontend, movienight-backend, movienight-db |
 | dev | dev/compose.yaml | claude-dev |
-| tools | tools/compose.yaml | actual, actual-mcp, stirling-pdf, uptime-kuma, ntfy, snapotter, shell |
+| tools | tools/compose.yaml | actual, actual-mcp, stirling-pdf, uptime-kuma, ntfy, snapotter |
 | backup | backup/compose.yaml | backrest |
 | gaming | gaming/compose.yaml | minecraft |
 | movienight-test | movienight-test/compose.yaml | movienight-test-frontend, movienight-test-backend, movienight-test-db (CI-only; excluded from reconcile). Frontend + backend are **on-demand via Sablier** (group `movienight-test`, 60m idle); DB stays running. |
@@ -378,7 +379,7 @@ To log in again later:
 docker exec -it claude-dev claude    # then /login
 ```
 
-`shell.${NOVA_DOMAIN}` gets you a host shell from a phone if you are not at the machine.
+For a host shell away from home, SSH to nova over Tailscale (see the tailscale stack).
 
 **Supervision:** in server mode Claude Code exits after ~10 min of network outage, so each
 server runs under its own relaunch loop and SIGTERM is forwarded down to every one of them on
@@ -416,26 +417,10 @@ detached on the host, since it kills the calling session.
 | autokuma | ghcr.io/bigboot/autokuma:uptime-kuma-v1-latest | — | — | Syncs `kuma.*` container labels into Uptime Kuma monitors (read-only `socket-proxy`). Needs `UPTIME_KUMA_USERNAME`/`UPTIME_KUMA_PASSWORD`. See patterns.md "Uptime Kuma Monitors". |
 | ntfy | binwiederhier/ntfy | 80 | ntfy.NOVA_DOMAIN | Push notification server; no Authelia — must be reachable by webhooks. Also used by nova.sh to notify on up/down/update/recreate/restart (topic: `$NTFY_TOPIC`) |
 | snapotter | ghcr.io/snapotter-hq/snapotter | 1349 | snapotter.NOVA_DOMAIN | Self-hosted image manipulation (50+ tools, local AI). Behind Authelia; internal auth also on with default `admin`/`admin` (change on first login). `/tmp/workspace` is a compose-managed volume — auto-cleaned by the app. **On-demand via Sablier** (group `tools`, 60m idle; see patterns.md). Cold-start ~60s. |
-| shell | local build (`../shell/`) | 7681 | shell.NOVA_DOMAIN | Browser SSH terminal to host. ttyd (alpine) + openssh-client; reaches host sshd via `host.docker.internal:22` (docker bridge gateway). No SSH creds in the image — user types host secret in browser. |
 
 **External volumes:** `stirling_config`, `uptime_kuma_data`, `ntfy_data`, `snapotter_data`
 
 **Compose-managed volumes:** `autokuma_data` (AutoKuma's label-id → monitor-id map; disposable, AutoKuma re-syncs), `actual_data` (named `tools_actual_data` by Docker Compose), `actual_mcp_data` (disposable local budget copy for `actual-mcp`; re-downloads on start), `snapotter_workspace` (ephemeral processing dir; safe to wipe)
-
-**Shell auth model (defense in depth):**
-1. Traefik TLS at the edge.
-2. **Authelia 2FA** (default policy is `two_factor`, inherited automatically by `shell.NOVA_DOMAIN`).
-3. **Host sshd** validates with whatever sshd is configured for (password, key, or key + PAM-TOTP).
-
-Image is built locally from `../shell/Dockerfile` (just `tsl0922/ttyd:alpine` + `openssh-client`). Reason: the upstream `wettyoss/wetty` image hasn't been rebuilt since 2022; `tsl0922/ttyd` is rebuilt every few weeks.
-
-Container hardening: `cap_drop: ALL`, `no-new-privileges`, `read_only: true` with `/tmp` tmpfs (ssh's `UserKnownHostsFile` is pointed at `/tmp/known_hosts`).
-
-Recommended host hardening once `shell` is up (see `.env.example` Shell section for commands):
-- Bind sshd to `127.0.0.1` + `172.17.0.1` only so it's unreachable from LAN / WAN.
-- Add `pam_google_authenticator` to `$SHELL_SSH_USER` for a TOTP factor at the sshd layer.
-
-**Required env (for shell):** `SHELL_SSH_USER` (stack refuses to start without it).
 
 ---
 
@@ -505,6 +490,50 @@ docker volume create minecraft_paper_data
 6. Settings → enable polling, set interval (default 10 min).
 
 **Recovery:** if Strava or Hevy refresh tokens are revoked, re-do the matching auth step. To wipe state, remove the `strava_hevy_data` volume; already-imported Hevy workouts are not duplicated because Hevy 409s and the service then PUTs to the same deterministic workout ID.
+
+---
+
+## tailscale stack (`tailscale/compose.yaml`)
+
+**Purpose:** Remote access to the home LAN. A Tailscale subnet router advertising `192.168.0.0/24`, so tailnet devices (Keenan's phone and laptop) reach anything on the LAN as if at home. Replaces the closed wg-easy attempt (PR #100).
+
+| Service | Image | Port | URL | Notes |
+|---------|-------|------|-----|-------|
+| tailscale | tailscale/tailscale:stable | — (host network; healthz on `127.0.0.1:9002`) | — (admin: login.tailscale.com) | Kernel-mode tailscaled, `TS_ROUTES=192.168.0.0/24`, `TS_ACCEPT_DNS=false` |
+
+**No router port forward.** Tailscale traverses NAT itself and falls back to DERP relays; nothing on nova is exposed to the internet.
+
+**Networking:** `network_mode: host` + `/dev/net/tun`, `cap_drop: ALL` with only `NET_ADMIN`/`NET_RAW` added. Relies on Docker's host-wide `net.ipv4.ip_forward=1`; Tailscale adds its own `ts-forward` chain ahead of Docker's FORWARD DROP. Subnet traffic is SNATed to nova's LAN IP, so the router needs no static route.
+
+**External volumes:** `tailscale_state` (machine + node keys). Losing it means re-authenticating and a new device entry in the admin console.
+
+**Required env:** `TS_AUTHKEY`, first login only (`TS_AUTH_ONCE=true`). Use a one-off, non-reusable key with a short expiry; once the node is logged in the key can expire and be removed from `.env`.
+
+**WUD:** notify-only. An unattended bad update would cut remote access while away. Deploy with `./nova.sh update tailscale`.
+
+**Bootstrap (one-time):**
+1. Admin console → Settings → Keys → Generate auth key: **not** reusable, **not** ephemeral, expiry 1 day, no tags (an untagged node is owned by your user, so node-key expiry stays on).
+2. Add `TS_AUTHKEY=tskey-auth-...` to `.env`.
+3. `./nova.sh init` (creates `tailscale_state`), then `./nova.sh up tailscale`.
+4. Admin console → Machines → `nova` → Edit route settings → approve `192.168.0.0/24`.
+5. Install Tailscale on phone/laptop and sign in with the same account. Linux clients need `tailscale up --accept-routes`; iOS, Android, macOS and Windows accept routes by default.
+
+**Recommended tailnet policy** (Access controls; replaces the default allow-all; substitute your Tailscale login):
+```json
+{
+  "grants": [
+    { "src": ["YOUR-LOGIN"], "dst": ["192.168.0.0/24"], "ip": ["*"] },
+    { "src": ["YOUR-LOGIN"], "dst": ["YOUR-LOGIN"],     "ip": ["*"] }
+  ]
+}
+```
+Also: Settings → Device management → **Require device approval**; leave **key expiry on** for every device (default 180 days).
+
+**Key expiry renewal:** `nova`'s node key expires every 180 days (the admin console warns ahead of time; the subnet route drops when it lapses). Generate a fresh one-off auth key and, on the host:
+`docker exec tailscale tailscale up --force-reauth --auth-key=tskey-auth-... --hostname=nova --advertise-routes=192.168.0.0/24 --accept-dns=false`
+Same machine, so the device entry and route approval are kept.
+
+**Verify:** `docker logs tailscale` shows `Startup complete`; from a phone on cellular with Tailscale on, open a LAN IP (e.g. the router).
 
 ---
 
