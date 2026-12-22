@@ -168,7 +168,7 @@ echo "── 12. Rate limit"
 for _ in $(seq 80); do code -X POST -H "$J" -d '{}' "$U"; echo; done | sort | uniq -c | tee /tmp/rate; grep -q 429 /tmp/rate && ok "rate limit applies" || fail "no rate limit"
 
 echo "── 13. No coordinates in container logs"
-for c in location-app location-gateway location-geocoder location-tiles traefik; do docker logs "$c" 2>&1 | grep -E '43\.7[0-9]{2}|[?&]lat=' | head -3 | sed "s/^/$c: /"; done | tee /tmp/leak
+for c in location-app location-gateway location-geocoder location-tiles traefik; do docker logs "$c" 2>&1 | grep -E '43\.7[0-9]{2}|[?&]lat=' | head -3 | sed "s/^/$c: /" || true; done | tee /tmp/leak
 [[ ! -s /tmp/leak ]] && ok "logs are clean" || fail "coordinates in logs"
 
 docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'; sudo du -sh /srv/location/* ; docker images --format '{{.Size}}\t{{.Repository}}' | sort -u
