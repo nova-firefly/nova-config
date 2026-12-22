@@ -15,8 +15,14 @@
 #     is slower and only proxies TCP/UDP/ping.
 #   - NET_ADMIN + NET_RAW + /dev/net/tun are the minimum tailscaled needs to create
 #     tailscale0 and install its iptables/nftables rules. Everything else is dropped.
-#   - Docker already sets net.ipv4.ip_forward=1 on the host; Tailscale inserts its own
-#     ts-forward chain ahead of Docker's FORWARD DROP policy.
+#   - Docker already sets net.ipv4.ip_forward=1 on the host.
+#   - Firewall MUST be nftables (TS_DEBUG_FIREWALL_MODE below). The image links
+#     iptables -> iptables-legacy, but Docker on Ubuntu 24.04 writes its FORWARD DROP
+#     policy via iptables-nft. In legacy mode Tailscale's ACCEPT lands in a different
+#     ruleset, Docker's DROP still applies, and forwarded traffic dies: nova itself
+#     answers over the tailnet but no other LAN device does. In nftables mode Tailscale
+#     inserts its ts-forward jump at the top of the same `filter` FORWARD chain Docker
+#     uses, so it is accepted before Docker's DROP.
 #   - LAN devices see tailnet traffic as coming from nova (SNAT is on by default), so
 #     the router needs no static route.
 #
@@ -45,6 +51,8 @@ services:
       - "TS_ROUTES=192.168.0.0/24"
       # nova runs AdGuard; never let tailnet DNS settings rewrite its resolver.
       - "TS_ACCEPT_DNS=false"
+      # Match Docker's iptables-nft backend; see header. Without this, subnet routing breaks.
+      - "TS_DEBUG_FIREWALL_MODE=nftables"
       # Health endpoint on the host's loopback only (host networking).
       - "TS_LOCAL_ADDR_PORT=127.0.0.1:9002"
       - "TS_ENABLE_HEALTH_CHECK=true"
