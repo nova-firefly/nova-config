@@ -248,6 +248,12 @@ appear under `/mnt/volumes`.
 
 Precedent: `/srv/downloads` for qBittorrent (see `context/stacks.md` storage topology).
 
+### Private data: keep it out of named volumes
+
+Every named volume is served over Samba by `volume-sharer` and mounted in the dev containers at
+`/mnt/volumes`. Data that neither should see is bind-mounted from a folder under `/srv` instead,
+with an encrypted copy in a named volume for Backrest. Precedent: `location`.
+
 ## Network Patterns
 
 ### Standard internet-facing service
@@ -310,6 +316,19 @@ Each compose file begins with a comment block:
   analysis) actually ran 20:00–23:00 Mountain and competed with prime-time transcodes.
   Audit with: `grep -L 'TZ=' */compose.yaml` and check per-service inside each file.
 
+### Secrets that `docker inspect` must not show
+
+Container environments are readable through `docker inspect` from the dev containers. For a key
+that must stay out of there, use a compose secret fed from `.env` and read the file in the
+container. Limits: it does not work with `read_only: true`, and a changed value needs
+`./nova.sh recreate <stack> <service>`. Precedent: `location`.
+
+```yaml
+secrets:
+  my_key:
+    environment: "MY_KEY"   # appears in the container as /run/secrets/my_key
+```
+
 ## Healthcheck Patterns
 
 ### HTTP endpoint
@@ -339,10 +358,16 @@ Each compose file begins with a comment block:
 
 ## Adding a New Stack
 
-1. Create `docker-compose.<name>.yaml` with the header comment block
-2. Add `<name>` to `ALL_STACKS` array in `nova.sh` line 27
+1. Create `<name>/compose.yaml` with the header comment block, and `<name>/.env` as a symlink to `../.env` (`git add -f`)
+2. Add `<name>` to the `ALL_STACKS` array in `nova.sh`
 3. Add env vars to `.env.example` with `# Stack: name` annotation
 4. Update `context/stacks.md`
+
+**Opt-in stack** (needs `.env` values before it can start): reconcile runs `up` on every stack
+within 15 minutes of a merge reaching the host. Give every service `profiles: ["<name>"]` and let
+the user enable it with `COMPOSE_PROFILES=<name>` in `.env`. `nova.sh up` skips a stack that has no
+enabled services. Use `${VAR:-}` rather than `${VAR:?}`, which fails even when the profile is off.
+`COMPOSE_PROFILES` is one comma-separated line shared by all stacks. Precedent: `location`.
 
 ## On-Demand Container Spin-Up (Sablier)
 

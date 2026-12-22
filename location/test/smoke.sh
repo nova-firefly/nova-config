@@ -76,6 +76,10 @@ api=$(sql 'select api_key from users limit 1'); echo "::add-mask::$api"
 echo "LOCATION_DAWARICH_API_KEY=$api" >> .env
 sed -i '0,/^LOCATION_DAWARICH_API_KEY=$/{//d}' .env
 ./nova.sh recreate location location-gateway; wait_healthy; sleep 3
+rails_run() { # the app key is a secret file, so `docker exec` has to load it itself
+  # shellcheck disable=SC2016  # expanded inside the container
+  docker exec -u 1000 location-app sh -c 'export SECRET_KEY_BASE="$(cat /run/secrets/location_secret_key_base)"; exec bundle exec rails runner "$1"' sh "$1"
+}
 value() { sed -n "s/^$1=//p" .env | tail -1; }
 docker ps -aq --filter name=location- | xargs docker inspect > /tmp/inspect.json
 grep -qE "$api|$(value LOCATION_SECRET_KEY_BASE)|$(value LOCATION_BACKUP_PASSPHRASE)" /tmp/inspect.json &&

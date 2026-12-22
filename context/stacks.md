@@ -19,6 +19,7 @@ All stacks managed via `./nova.sh` (the `nova` command from the dev containers);
 | gaming | gaming/compose.yaml | minecraft |
 | movienight-test | movienight-test/compose.yaml | movienight-test-frontend, movienight-test-backend, movienight-test-db (CI-only; excluded from reconcile). Frontend + backend are **on-demand via Sablier** (group `movienight-test`, 60m idle); DB stays running. |
 | strava-hevy | strava-hevy/compose.yaml | strava-hevy |
+| location | location/compose.yaml | location-gateway, location-app, location-db, location-redis, location-geocoder, location-tiles, location-backup (**opt-in**: needs `location` in `COMPOSE_PROFILES`) |
 
 ---
 
@@ -505,6 +506,34 @@ docker volume create minecraft_paper_data
 6. Settings → enable polling, set interval (default 10 min).
 
 **Recovery:** if Strava or Hevy refresh tokens are revoked, re-do the matching auth step. To wipe state, remove the `strava_hevy_data` volume; already-imported Hevy workouts are not duplicated because Hevy 409s and the service then PUTs to the same deterministic workout ID.
+
+---
+
+## location stack (`location/compose.yaml`)
+
+**Purpose:** Private location history: places visited, when, and venue type. **Opt-in** through
+`COMPOSE_PROFILES=location`; without it `nova.sh up`, reconcile and heal skip the stack.
+Runbook, including privacy rules for Claude sessions: `context/location.md`.
+
+| Service | Image | Port | URL | Notes |
+|---------|-------|------|-----|-------|
+| location-gateway | nginxinc/nginx-unprivileged | 8080, 8081 | location.NOVA_DOMAIN | Only container on `traefik_default`. 8080 = web page behind Authelia; 8081 = `POST /ingest/owntracks` only, private source addresses, own key, 60/min |
+| location-app | freikin/dawarich | 3000 (internal) | — | Dawarich, web + jobs |
+| location-db | postgis/postgis | 5432 (internal) | — | Internal network only |
+| location-redis | redis | 6379 (internal) | — | Job queue |
+| location-geocoder | eclipse-temurin (runs the Photon jar) | 2322 (internal) | — | Local reverse geocoding |
+| location-tiles | protomaps/go-pmtiles | 8080 (internal) | — | Local map tiles |
+| location-backup | freikin/dawarich | — | — | Daily encrypted dump into `location_backup` |
+
+**Data:** bind-mounted from `LOCATION_DATA_PATH` (default `/srv/location`), outside Docker's volume
+folder on purpose. **External volume:** `location_backup` (encrypted files only).
+
+**Networks:** `location_edge`, `location_db`, `location_geo`, `location_build`, `location_restore`
+(all `internal: true`), and `location_fetch` (internet, setup jobs only).
+
+**Required env:** `COMPOSE_PROFILES`, `LOCATION_*` (see `.env.example`).
+
+**WUD:** notify-only. Versions change through PRs, tested by `.github/workflows/location-smoke.yml`.
 
 ---
 
