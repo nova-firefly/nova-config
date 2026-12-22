@@ -571,6 +571,9 @@ Runbook, including privacy rules for Claude sessions: `context/location.md`.
 | location-tiles | protomaps/go-pmtiles | 8080 (internal) | — | Local map tiles |
 | location-backup | freikin/dawarich | — | — | Daily encrypted dump into `location_backup` |
 
+**Host timer:** `nova-location-areas.timer`, nightly, installed by
+`host-scripts/install-nova-location-areas.sh`. Adds map data for newly visited US counties.
+
 **Data:** bind-mounted from `LOCATION_DATA_PATH` (default `/srv/location`), outside Docker's volume
 folder on purpose. **External volume:** `location_backup` (encrypted files only).
 

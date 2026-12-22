@@ -424,15 +424,34 @@ services:
     working_dir: "/tmp"
     environment:
       - "LOCATION_OSM_PBF_URL=${LOCATION_OSM_PBF_URL:-}"
+      - "LOCATION_MAP_BBOX=${LOCATION_MAP_BBOX:-}"
+      - "LOCATION_EXTRA_AREAS=${LOCATION_EXTRA_AREAS:-}"
+      - "LOCATION_US_EXTRACTS_URL=${LOCATION_US_EXTRACTS_URL:-https://download.geofabrik.de/north-america/us}"
     networks: ["location_fetch"]
     cap_drop: ["ALL"]
     security_opt: ["no-new-privileges:true"]
     restart: "no"
     volumes:
       - "./fetch.sh:/fetch.sh:ro"
+      - "./areas.rb:/areas.rb:ro"
       - "${LOCATION_DATA_PATH:-/srv/location}/build:/build"
       - "${LOCATION_DATA_PATH:-/srv/location}/geocoder:/photon"
       - "${LOCATION_DATA_PATH:-/srv/location}/maps:/maps"
+
+  # Cuts counties out of state files and joins them with the main region.
+  location-cut:
+    image: "iboates/osmium:1.19.0@sha256:b051860d7c60841f9cea53a7a2dc61340f042900f0632d5ab9aca78641e16089"
+    profiles: ["location-setup"]
+    user: "1000:1000"
+    entrypoint: ["/bin/sh", "/cut.sh"]
+    network_mode: "none"
+    cap_drop: ["ALL"]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: "3g"
+    restart: "no"
+    volumes:
+      - "./cut.sh:/cut.sh:ro"
+      - "${LOCATION_DATA_PATH:-/srv/location}/build:/build"
 
   location-tiles-extract:
     image: *pmtiles
