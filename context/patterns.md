@@ -340,6 +340,10 @@ that must stay out of there, use a compose secret fed from `.env` and read the f
 container. Limits: it does not work with `read_only: true`, and a changed value needs
 `./nova.sh recreate <stack> <service>`. Precedent: `location`.
 
+If the key is optional, use an inline `configs:` entry with `${MY_KEY:-}` instead: compose refuses to
+start a service whose secret variable is missing from `.env`. Keep some fixed text in `content`,
+because compose drops an empty config. Precedent: `location_mcp_key`.
+
 ```yaml
 secrets:
   my_key:
