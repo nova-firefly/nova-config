@@ -1,0 +1,25 @@
+---
+# Authelia Users Database (template)
+#
+# The live file is authelia/users_database.local.yml. It is gitignored because this
+# repo is public: never commit a real password hash or email address.
+#
+# Setup, from the repo root:
+#   cp authelia/users_database.example.yml authelia/users_database.local.yml
+#
+# Generate an argon2id hash (prompts for the password):
+#   docker run --rm -it authelia/authelia:4 authelia crypto hash generate argon2
+#
+# Copy the digest (everything after "Digest: ") over the placeholder below, in the
+# local file only.
+#
+# Authelia writes to the live file when a user resets their password via the portal
+# at https://auth.NOVA_DOMAIN
+
+users:
+  admin:
+    displayname: "Admin"
+    password: "REPLACE_WITH_ARGON2ID_HASH"
+    email: "admin@example.com"
+    groups:
+      - admins

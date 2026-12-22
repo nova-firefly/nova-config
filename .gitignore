@@ -3,6 +3,10 @@
 .env.local
 .env.*.local
 
+# Authelia users: password hashes and emails (template: users_database.example.yml)
+authelia/users_database*.yml
+!authelia/users_database.example.yml
+
 # Backup files
 *.bak
 *.backup

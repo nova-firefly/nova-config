@@ -90,7 +90,13 @@ services:
     restart: "unless-stopped"
     volumes:
       - "./configuration.yml:/config/configuration.yml"
-      - "./users_database.yml:/config/users_database.yml"
+      # Gitignored (holds the password hash). Long form so a missing file is an error;
+      # the short form would silently create a directory in its place.
+      - type: "bind"
+        source: "./users_database.local.yml"
+        target: "/config/users_database.yml"
+        bind:
+          create_host_path: false
       - "authelia_data:/config/data"
 
   redis:
