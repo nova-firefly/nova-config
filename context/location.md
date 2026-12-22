@@ -164,6 +164,10 @@ the Home Assistant automation, or on the same day. Upload over your home network
 allows 60 seconds per upload. When it says completed, run Settings → Data processing →
 "Re-run detection on full history" (once an hour at most). Places outside your region get no name.
 
+Tested in CI with ten years of made-up data (456,000 points, 37 MB file): stored within 2 minutes,
+place lookups done after 50 minutes, Redis peak 135 MB, database 634 MB. Expect it to be slower on
+nova. `docker stats location-redis` shows how close it is to its limit.
+
 ## Export and API
 
 - Everything as a zip: Dawarich → account settings → "Export my data". Points alone: Exports.

@@ -253,7 +253,7 @@ services:
       - "no-new-privileges:true"
     cap_drop:
       - "ALL"
-    mem_limit: "256m"
+    mem_limit: "768m"   # idles near 15m, but caches a day of place lookups during a big import
     pids_limit: 64
     labels:
       wud.watch: "true"
