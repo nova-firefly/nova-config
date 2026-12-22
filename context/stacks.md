@@ -567,9 +567,10 @@ Runbook, including privacy rules for Claude sessions: `context/location.md`.
 | location-redis | redis | 6379 (internal) | — | Job queue |
 | location-geocoder | eclipse-temurin (runs the Photon jar) | 2322 (internal) | — | Local reverse geocoding |
 | location-tiles | protomaps/go-pmtiles | 8080 (internal) | — | Local map tiles |
-
-**Host timer:** `nova-location-areas.timer` (nightly, installed by `host-scripts/install-nova-location-areas.sh`) adds map data for newly visited US counties.
 | location-backup | freikin/dawarich | — | — | Daily encrypted dump into `location_backup` |
+
+**Host timer:** `nova-location-areas.timer`, nightly, installed by
+`host-scripts/install-nova-location-areas.sh`. Adds map data for newly visited US counties.
 
 **Data:** bind-mounted from `LOCATION_DATA_PATH` (default `/srv/location`), outside Docker's volume
 folder on purpose. **External volume:** `location_backup` (encrypted files only).
