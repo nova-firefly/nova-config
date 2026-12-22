@@ -37,9 +37,16 @@ networks:
   location_fetch: {}
 
 secrets:
-  # A secret, not an environment variable, so `docker inspect` cannot show it.
+  # Secrets, not environment variables: every container's environment is readable with
+  # `docker inspect` from claude-dev, and each of these opens the full history. Compose
+  # cannot write them into a read_only container, so their users are not read_only.
+  # A changed value needs `./nova.sh recreate location <service>`; `up` does not notice it.
   location_backup_passphrase:
     environment: "LOCATION_BACKUP_PASSPHRASE"
+  location_dawarich_api_key:
+    environment: "LOCATION_DAWARICH_API_KEY"
+  location_secret_key_base:
+    environment: "LOCATION_SECRET_KEY_BASE"
 
 services:
 
@@ -52,14 +59,19 @@ services:
       - "NGINX_ENVSUBST_FILTER=^LOCATION_"
       - "LOCATION_HOST=location.${NOVA_DOMAIN}"
       - "LOCATION_INGEST_KEY=${LOCATION_INGEST_KEY:-}"
-      - "LOCATION_DAWARICH_API_KEY=${LOCATION_DAWARICH_API_KEY:-}"
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        export LOCATION_DAWARICH_API_KEY="$$(cat /run/secrets/location_dawarich_api_key)"
+        exec /docker-entrypoint.sh nginx -g "daemon off;"
+    secrets:
+      - "location_dawarich_api_key"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:8080/healthz | grep -q ok && wget -qO /dev/null http://127.0.0.1:8080/basemap/0/0/0.mvt"]
       interval: 60s
       timeout: 10s
       retries: 3
       start_period: 5m
-    read_only: true
     tmpfs:
       - "/tmp:size=64M,mode=1777,noexec,nosuid,nodev"
       - "/etc/nginx/conf.d:size=1M,mode=1777,noexec,nosuid,nodev"
@@ -118,7 +130,11 @@ services:
         condition: service_healthy
       location-redis:
         condition: service_healthy
-    entrypoint: ["web-entrypoint.sh"]
+    entrypoint:
+      - "/bin/sh"
+      - "-c"
+      - 'export SECRET_KEY_BASE="$$(cat /run/secrets/location_secret_key_base)"; exec web-entrypoint.sh "$$@"'
+      - "location-app"
     command: ["bin/rails", "server", "-p", "3000", "-b", "0.0.0.0"]
     environment:
       # The image starts as root only to fix ownership, then drops to this user for good.
@@ -127,7 +143,6 @@ services:
       - "PGID=${PGID:-1000}"
       - "RAILS_ENV=production"
       - "SELF_HOSTED=true"
-      - "SECRET_KEY_BASE=${LOCATION_SECRET_KEY_BASE:-}"
       - "APPLICATION_HOSTS=location.${NOVA_DOMAIN}"
       - "APPLICATION_PROTOCOL=https"
       - "TIME_ZONE=${TZ:-UTC}"
@@ -148,6 +163,8 @@ services:
       - "POSTHOG_ENABLED=false"
       # Request lines can contain coordinates, and container logs are readable by claude-dev.
       - "RAILS_LOG_LEVEL=warn"
+    secrets:
+      - "location_secret_key_base"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- --header 'X-Forwarded-Proto: https' http://127.0.0.1:3000/api/v1/health | grep -q ok"]
       interval: 30s
