@@ -1,0 +1,9 @@
+[Unit]
+Description=Check nightly for newly visited US counties without map data
+
+[Timer]
+OnCalendar=*-*-* 02:40:00
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

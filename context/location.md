@@ -38,9 +38,10 @@ label is only as good as the map. Fix wrong ones at openstreetmap.org, then refr
 
 | When | From | To | What it reveals |
 |---|---|---|---|
-| `setup.sh` only | setup jobs and host `curl` | `download.geofabrik.de` | which region file you chose |
-| `setup.sh` only | setup jobs and host `curl` | `build.protomaps.com`, `build-metadata.protomaps.dev` | the map box you chose |
-| `setup.sh` only | setup jobs | `github.com`, `codeload.github.com` | nothing personal |
+| map setup and updates | setup jobs and host `curl` | `download.geofabrik.de` | your region file, and states you visited or listed (not the counties) |
+| map setup and updates | setup jobs and host `curl` | `build.protomaps.com`, `build-metadata.protomaps.dev` | your map area, and states you visited or listed (not the counties) |
+| map setup and updates | setup jobs | `www2.census.gov` | nothing personal: one file with every US county |
+| map setup and updates | setup jobs | `github.com`, `codeload.github.com` | nothing personal |
 | image pulls | Docker | Docker Hub | image names |
 | daily | WUD | Docker Hub | image names |
 | running | the stack's containers | **nothing** | |
@@ -230,6 +231,38 @@ Tested in CI with ten years of made-up data (456,000 points, 37 MB file): stored
 place lookups done after 50 minutes, Redis peak 135 MB, database 634 MB. Expect it to be slower on
 nova. `docker stats location-redis` shows how close it is to its limit.
 
+## Places you travel to
+
+Place names and detailed maps exist for the main region plus the US counties in the cache. A
+nightly timer adds counties by itself. Nothing is looked up online per place: Dawarich looks up
+every GPS point, so an online service would receive most of a trip's route.
+
+Install once: `sudo ./host-scripts/install-nova-location-areas.sh`. At 02:40 it runs
+`location/setup.sh auto`, which:
+
+1. compares visits with public county boundaries, on nova only, and stops if nothing is new;
+2. downloads the **state** files, cuts out the new counties and keeps only those;
+3. rebuilds the place index (as long as the first setup took) while the old one keeps working;
+4. looks up the GPS points in the new counties again, then re-runs visit detection, so earlier
+   visits there get their venue. Confirmed visits are not touched. Until then such a visit shows
+   nothing, or a town or county name.
+
+It queues at most about 5 GB of new states per night, most visited first, and continues the next
+night. It skips a night with under 5 GB of RAM free, and fails with a push message when disk is
+short. Later trips to the same state download that state's places file again but reuse map pieces.
+
+**What it reveals:** Geofabrik and Protomaps see your IP address asking for a state, usually the
+night after you got there. Never the county, place or time. To avoid that, do not install the timer
+and run `location/setup.sh auto` whenever you like.
+
+- `location/setup.sh missing` lists what the next run would add. **Claude sessions must not run it,
+  and must not read `journalctl -u nova-location-areas`**: visited places are personal. The run
+  log and push messages contain counts only.
+- `LOCATION_EXTRA_AREAS` in `.env` adds counties or whole states before you go there.
+- Outside the US nothing is added automatically. Only the main region setting works there.
+- The list of added counties is `/srv/location/build/cache/auto.txt`. Delete a line and run
+  `location/setup.sh` to drop one, though a visit there adds it again.
+
 ## Export and API
 
 - Everything as a zip: Dawarich → account settings → "Export my data". Points alone: Exports.
@@ -284,7 +317,8 @@ start, so an older image may not run on a newer database.
 **Rollback:** put the old tag and digest back, then do a real restore of the backup from step 2
 before starting the old version. Do not jump Postgres major versions by changing the tag.
 
-**Refresh map data** once or twice a year: `location/setup.sh`. The stack keeps running.
+**Refresh map data** once or twice a year: `location/setup.sh`. The stack keeps running. It downloads
+everything again, including the counties that were added automatically.
 
 ## Turning it off, and deleting everything
 
@@ -318,7 +352,7 @@ that the phone stopped sending: look at the map now and then.
 | Claude is signed in but `search_visits` fails | `LOCATION_MCP_KEY` differs or is empty: recreate `location-gateway` and `mcp-token-proxy`. Or this stack is down |
 | Claude: "access denied" for a tool | intended for everything except `search_visits` |
 | `network location_mcp ... could not be found` | Compose was run directly before `nova.sh` made the network: `./nova.sh up location` |
-| Map is blank | `setup.sh` not finished, or outside `LOCATION_MAP_BBOX` |
+| Map is blank | `setup.sh` not finished, or outside `LOCATION_MAP_BBOX` and `LOCATION_EXTRA_AREAS` |
 | `location-geocoder` restarts | `setup.sh` not finished: no `photon.jar` or index |
-| Visits have no names | outside the region, or the geocoder was down. Settings → Background jobs → "Start reverse geocoding" |
+| Visits have no names | in a county not added yet (`location/setup.sh missing`), or the geocoder was down. Settings → Background jobs → "Start reverse geocoding" |
 | Wrong venue in a dense street | open the visit and pick from the nearby places |
