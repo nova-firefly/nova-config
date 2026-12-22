@@ -163,8 +163,11 @@ stay() { for m in 00 05 10 15 20 25 30 35; do point "$1" "$2:$m"; done; }
 day=$(date -u -d '3 days ago' +%F)
 { stay "-75.5240 39.1580" 10; stay "-75.3850 38.6900" 15; } > /tmp/track.jsonl; send
 rails_run "VisitSuggestingJob.perform_now(user_id: User.first.id, start_at: '${day}T00:00:00Z', end_at: '${day}T23:59:59Z')"
-named() { sql "select count(*) from visits v left join places p on p.id=v.place_id where v.deleted_at is null and v.started_at::date='$day' and extract(hour from v.started_at) between 14 and 15 and coalesce(p.name, nullif(v.location_label, 'Unknown Location'), '') <> ''"; }
-sleep 5; expect "visit in the new county has no name yet" "$(named)" 0
+label() { sql "select coalesce(p.name, v.location_label, 'Unknown Location') from visits v left join places p on p.id=v.place_id where v.deleted_at is null and v.started_at::date='$day' and extract(hour from v.started_at) between 14 and 15 limit 1"; }
+# Before: nothing, or at most the neighbouring county's own name from the shared border.
+vague() { [[ "$(label)" =~ ^(|Unknown\ Location|.*County|Delaware)$ ]]; }
+sleep 5; echo "label before: $(label)"
+[[ -n "$(label)" ]] && vague && ok "visit in the new county has no place name yet" || fail "expected a visit without a place name"
 location/setup.sh missing | tee /tmp/missing
 grep -q 'delaware/sussex-county' /tmp/missing && ok "visited county without map data is listed" || fail "missing county not listed"
 grep -q 'delaware/kent-county' /tmp/missing && fail "covered county listed as missing" || ok "covered county is not listed"
@@ -174,8 +177,8 @@ grep -qiE 'delaware|sussex' /tmp/auto && fail "auto output names the place" || o
 [[ "$(pois -75.385 38.690)" -gt 0 ]] && ok "restaurants found in the new county" || fail "new county has no places"
 [[ "$(pois -75.524 39.158)" -gt 0 ]] && ok "the first county is still there" || fail "first county lost"
 [[ "$(tile 14/4761/6279)" -gt 1000 ]] && ok "map detail in the new county" || fail "no map detail in the new county"
-for _ in $(seq 24); do [[ "$(named)" -gt 0 ]] && break; sleep 5; done
-[[ "$(named)" -gt 0 ]] && ok "the earlier visit now has a name" || fail "the earlier visit still has no name"
+for _ in $(seq 24); do vague || break; sleep 5; done; echo "label after: $(label)"
+vague && fail "the earlier visit still has no name" || ok "the earlier visit now has a name"
 location/setup.sh auto | tee /tmp/auto; grep -q 'AUTO: nothing new' /tmp/auto && ok "a second run does nothing" || fail "auto is not stable"
 day=$(date -u -d yesterday +%F)
 
