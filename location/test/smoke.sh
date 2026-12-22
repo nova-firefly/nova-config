@@ -77,7 +77,7 @@ echo "LOCATION_DAWARICH_API_KEY=$api" >> .env
 sed -i '0,/^LOCATION_DAWARICH_API_KEY=$/{//d}' .env
 ./nova.sh recreate location location-gateway; wait_healthy; sleep 3
 value() { sed -n "s/^$1=//p" .env | tail -1; }
-docker inspect $(docker ps -aq --filter name=location-) > /tmp/inspect.json
+docker ps -aq --filter name=location- | xargs docker inspect > /tmp/inspect.json
 grep -qE "$api|$(value LOCATION_SECRET_KEY_BASE)|$(value LOCATION_BACKUP_PASSPHRASE)" /tmp/inspect.json &&
   fail "docker inspect shows a key that opens the history" || ok "docker inspect shows no key that opens the history"
 
