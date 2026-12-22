@@ -14,11 +14,12 @@ All stacks managed via `./nova.sh` (the `nova` command from the dev containers);
 | home | home/compose.yaml | homeassistant, zwave-js-ui, music-assistant, matter-server |
 | movienight | movienight/compose.yaml | movienight-frontend, movienight-backend, movienight-db |
 | dev | dev/compose.yaml | claude-dev |
-| tools | tools/compose.yaml | actual, actual-mcp, oura-mcp (opt-in), stirling-pdf, uptime-kuma, ntfy, snapotter, shell |
+| tools | tools/compose.yaml | actual, actual-mcp, stirling-pdf, uptime-kuma, ntfy, snapotter, shell |
 | backup | backup/compose.yaml | backrest |
 | gaming | gaming/compose.yaml | minecraft |
 | movienight-test | movienight-test/compose.yaml | movienight-test-frontend, movienight-test-backend, movienight-test-db (CI-only; excluded from reconcile). Frontend + backend are **on-demand via Sablier** (group `movienight-test`, 60m idle); DB stays running. |
 | strava-hevy | strava-hevy/compose.yaml | strava-hevy |
+| mcp | mcp/compose.yaml | pomerium, mcp-token-proxy, oura-mcp (**opt-in**: no services unless `.env` has `COMPOSE_PROFILES=mcp`) |
 
 ---
 
@@ -411,7 +412,6 @@ detached on the host, since it kills the calling session.
 |---------|-------|------|-----|-------|
 | actual | actualbudget/actual-server | 5006 | actual.NOVA_DOMAIN | Personal budgeting. **Always-on** (Sablier removed) — the `actual-mcp` connector reaches it directly at `http://actual:5006`, which bypasses Sablier, so it must stay up. Behind Authelia on the browser route. |
 | actual-mcp | sstefanov/actual-mcp:v1.12.0 | 3000 (no host port) | actual-mcp.NOVA_DOMAIN | Actual Budget MCP (SSE) — remote Claude connector. **Public, no Authelia** (Claude calls from Anthropic's cloud); bearer-token auth (`--enable-bearer`) + `actual-mcp-sse@file` rate limit. Reaches `actual` over `traefik_default`; downloads a local budget copy to `/data`. Runbook + security posture: `context/actual-mcp.md`. |
-| oura-mcp | ghcr.io/halmsascha/oura-mcp (pinned by digest) | 8000 (no host port) | oura-mcp.NOVA_DOMAIN/mcp | Read-only Oura Ring MCP — remote Claude connector. **Opt-in:** exists only with `COMPOSE_PROFILES=oura-mcp` in `.env`. **Public, no Authelia**; own bearer token + `oura-mcp-ratelimit@file`. On its own `traefik_oura` network. `oura-mcp-auth` is its one-time sign-in helper, never started by `nova.sh`. Runbook: `context/oura-mcp.md`. |
 | stirling-pdf | stirlingtools/stirling-pdf | 8080 | stirling-pdf.NOVA_DOMAIN | PDF manipulation tool. **On-demand via Sablier** (group `tools`, 60m idle); JVM cold start — `start_period` bumped to 60s so wake doesn't briefly flip to unhealthy. |
 | uptime-kuma | louislam/uptime-kuma | 3002→3001 | status.NOVA_DOMAIN | End-to-end uptime checks; alerts to ntfy `nova-uptime`. Monitors are built by `autokuma` from labels, not by hand. |
 | autokuma | ghcr.io/bigboot/autokuma:uptime-kuma-v1-latest | — | — | Syncs `kuma.*` container labels into Uptime Kuma monitors (read-only `socket-proxy`). Needs `UPTIME_KUMA_USERNAME`/`UPTIME_KUMA_PASSWORD`. See patterns.md "Uptime Kuma Monitors". |
@@ -421,7 +421,7 @@ detached on the host, since it kills the calling session.
 
 **External volumes:** `stirling_config`, `uptime_kuma_data`, `ntfy_data`, `snapotter_data`
 
-**Compose-managed volumes:** `autokuma_data` (AutoKuma's label-id → monitor-id map; disposable, AutoKuma re-syncs), `actual_data` (named `tools_actual_data` by Docker Compose), `actual_mcp_data` (disposable local budget copy for `actual-mcp`; re-downloads on start), `oura_mcp_data` (Oura login tokens; **never back up or restore**, sign in again instead), `snapotter_workspace` (ephemeral processing dir; safe to wipe)
+**Compose-managed volumes:** `autokuma_data` (AutoKuma's label-id → monitor-id map; disposable, AutoKuma re-syncs), `actual_data` (named `tools_actual_data` by Docker Compose), `actual_mcp_data` (disposable local budget copy for `actual-mcp`; re-downloads on start), `snapotter_workspace` (ephemeral processing dir; safe to wipe)
 
 **Shell auth model (defense in depth):**
 1. Traefik TLS at the edge.
@@ -509,6 +509,20 @@ docker volume create minecraft_paper_data
 
 ---
 
+## mcp stack (`mcp/compose.yaml`)
+
+**Purpose:** Remote Claude connectors (MCP servers) behind one Authelia sign-in. **Opt-in:** the stack has no services unless `.env` has `COMPOSE_PROFILES=mcp`. Runbooks: `context/mcp.md`, `context/oura-mcp.md`. Check with `./mcp/verify-oura-mcp.sh`.
+
+| Service | Image | Port(s) | URL | Notes |
+|---------|-------|---------|-----|-------|
+| pomerium | pomerium/pomerium (tag + digest) | 8080 (no host port) | oura-mcp.NOVA_DOMAIN/mcp, mcp-auth.NOVA_DOMAIN | OAuth gateway for Claude; signs in through Authelia (OIDC, 2FA, group `admins`). **Public, no `authelia@file`**; exact paths only, `mcp-ratelimit@file` |
+| mcp-token-proxy | caddy (tag + digest) | 8001 (no host port) | — | Adds each server's static token. Does no checks itself, so only `pomerium` may share its `gateway` network |
+| oura-mcp | ghcr.io/halmsascha/oura-mcp (pinned by digest) | 8000 (no host port) | — | Read-only Oura Ring data. `oura-mcp-auth` is its one-time sign-in helper, never started by `nova.sh` |
+
+**Compose-managed volumes:** `oura_mcp_data` (Oura login tokens) and `pomerium_data` (sessions). **Never back up or restore either**; sign in again instead.
+
+---
+
 ## Shared Infrastructure
 
 ### Networks (pre-created externally)
@@ -516,7 +530,7 @@ docker volume create minecraft_paper_data
 - `wud_default` — WUD and watched services
 - `media` — internal network for *arr suite + gluetun
 - `internal_webhook` — `internal: true` network shared between `internal-webhook` (media stack) and authorised caller containers (currently `movienight-backend`); no internet egress; created by `nova.sh up` if missing
-- `traefik_oura` — only `traefik` and `oura-mcp`, so no other container can reach the health data; created by `nova.sh` if missing
+- `traefik_mcp` — only `traefik` and `pomerium`, so no other container can reach the MCP gateway; created by `nova.sh` if missing
 
 ### Homepage Dashboard Groups
 Services appear on homepage grouped by their `homepage.group` label:
@@ -531,7 +545,7 @@ Routes for host-mode services that Docker provider can't discover, plus global m
 - `authelia` middleware — forwardAuth to `http://authelia:9091/api/authz/forward-auth`
 - Per-service `sablier-<service>` middlewares — one per on-demand container for independent wake/sleep lifecycles: `sablier-stirling-pdf`, `sablier-snapotter`, `sablier-immich-power-tools`, `sablier-homescreen-hero`, `sablier-arcane`, `sablier-glances`, `sablier-metube`
 - `actual-mcp-sse` middleware — rate limit for the public Actual Budget MCP (SSE) route (not behind Authelia; bearer-token auth). See `context/actual-mcp.md`.
-- `oura-mcp-ratelimit` middleware — much stricter rate limit (60/min per IP) for the public Oura MCP route. See `context/oura-mcp.md`.
+- `mcp-ratelimit` middleware — much stricter rate limit (60/min per IP) for the public mcp stack. See `context/mcp.md`.
 - `sablier-movienight-test` middleware — intentional shared group: frontend + backend wake together (the app is unusable without both)
 
 LAN access to `*.NOVA_DOMAIN` (the Quantum Fiber Q1000K router doesn't support NAT loopback) is handled entirely by the `dns` stack's AdGuard Home DNS rewrites, not by anything in this file — see the `dns` stack section above. LAN clients resolve straight to nova's LAN IP and hit the exact same routers, certs, and Authelia as everyone else; there's no separate local-only dashboard or `.nova`-hostname scaffolding. An earlier iteration of this routed LAN access through plain-HTTP `.nova` hostnames with their own dashboard and no Authelia (Authelia's cookie domain made that structurally impossible to protect) — that's been retired in favor of the DNS-rewrite approach, which covers the same need with one dashboard, one set of URLs, and Authelia intact locally too.

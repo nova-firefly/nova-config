@@ -23,7 +23,7 @@
 #             A failing stack does not stop the run — the rest are still healed and
 #             the command exits 1 at the end, naming the failures.
 #
-# Stack names: infra, authelia, media, immich, home, backup, gaming, dev, tools, movienight, movienight-test, strava-hevy
+# Stack names: infra, authelia, media, immich, home, backup, gaming, dev, tools, movienight, movienight-test, strava-hevy, mcp
 # Omit stack name to apply to all stacks.
 #
 # Examples:
@@ -59,7 +59,7 @@ if [[ -n "${NOVA_CONFIG_PATH:-}" && "$(realpath "${NOVA_CONFIG_PATH}")" != "$(pw
   echo "         WUD and nova.sh will reference different compose paths. Fix .env." >&2
 fi
 
-ALL_STACKS=(infra dns authelia media immich home backup gaming dev tools movienight movienight-test strava-hevy)
+ALL_STACKS=(infra dns authelia media immich home backup gaming dev tools movienight movienight-test strava-hevy mcp)
 
 # Stacks excluded from reconcile — intentionally transient or CI-only stacks
 RECONCILE_SKIP_STACKS=(movienight-test)
@@ -122,11 +122,11 @@ ensure_internal_webhook_network() {
   docker network create --internal internal_webhook 2>/dev/null || true
 }
 
-ensure_traefik_oura_network() {
-  # Only traefik (infra) and oura-mcp (tools) join this. Not --internal: oura-mcp
-  # must reach Oura's API. Name sorts after traefik_default on purpose, see
-  # context/oura-mcp.md "Network".
-  docker network create traefik_oura 2>/dev/null || true
+ensure_traefik_mcp_network() {
+  # Only traefik (infra) and pomerium (mcp) join this. Not --internal: pomerium must
+  # fetch Claude's client metadata. Name sorts after traefik_default on purpose, see
+  # context/mcp.md "Networks".
+  docker network create traefik_mcp 2>/dev/null || true
 }
 
 # --- Extract external volume names from a compose file ---
@@ -258,6 +258,18 @@ run_compose() {
   local compose_args
   compose_args=$(get_compose_args "$stack") || return 1
 
+  # A stack whose services all sit behind an inactive compose profile (mcp) has nothing
+  # to start, and compose calls that an error ("no service selected"). Only skip when
+  # `config` succeeds: a broken file must still fail loudly below.
+  if [[ "$cmd" == "up" || "$cmd" == "restart" ]]; then
+    local active
+    # shellcheck disable=SC2086
+    if active=$(docker compose $compose_args config --services 2>/dev/null) && [[ -z "$active" ]]; then
+      echo "    [skip] ${stack}: no active services (see COMPOSE_PROFILES in .env)"
+      return 0
+    fi
+  fi
+
   # shellcheck disable=SC2086
   docker compose $compose_args "$cmd" "$@"
 }
@@ -333,7 +345,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
-    ensure_traefik_oura_network
+    ensure_traefik_mcp_network
     if [[ -z "$STACK" ]]; then
       for s in "${ALL_STACKS[@]}"; do
         echo "==> $s"
@@ -364,7 +376,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
-    ensure_traefik_oura_network
+    ensure_traefik_mcp_network
     if [[ -z "$STACK" ]]; then
       for s in "${ALL_STACKS[@]}"; do
         echo "==> $s"
@@ -385,7 +397,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
-    ensure_traefik_oura_network
+    ensure_traefik_mcp_network
     # Optional third argument: single service name within the stack
     SERVICE=""
     if [[ -n "${1:-}" && ! "${1:-}" =~ ^- ]]; then
@@ -457,7 +469,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
-    ensure_traefik_oura_network
+    ensure_traefik_mcp_network
     echo "==> Creating external volumes for all stacks..."
     for s in "${ALL_STACKS[@]}"; do
       file="${s}/compose.yaml"
@@ -545,7 +557,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
-    ensure_traefik_oura_network
+    ensure_traefik_mcp_network
 
     heal_failed=()
 
@@ -601,7 +613,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
-    ensure_traefik_oura_network
+    ensure_traefik_mcp_network
 
     recovered_stacks=()
 

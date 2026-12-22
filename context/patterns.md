@@ -267,7 +267,7 @@ avoid that, give the service its own external network, attach only it and `traef
 `ensure_*_network` call in `nova.sh`, and set `traefik.docker.network: "<network>"` on the
 service (Traefik defaults to `traefik_default`). Pick a name that sorts after `traefik_default`
 so Traefik's default gateway doesn't move. Traefik must be recreated to join. Example:
-`traefik_oura` (`context/oura-mcp.md`).
+`traefik_mcp` (`context/mcp.md`).
 
 ### Internal-only network (DB isolation)
 ```yaml
@@ -320,10 +320,11 @@ Each compose file begins with a comment block:
 
 ### Opt-in services (compose profiles)
 A new service that needs secrets not yet in the host's `.env` gets
-`profiles: ["<service>"]` and soft `${VAR:-}` defaults, and is switched on with
-`COMPOSE_PROFILES=<service>` in `.env`. Don't use `${VAR:?}` for it: compose checks that guard
+`profiles: ["<name>"]` and soft `${VAR:-}` defaults, and is switched on with
+`COMPOSE_PROFILES=<name>` in `.env`. Don't use `${VAR:?}` for it: compose checks that guard
 even for inactive profiles, so one missing value breaks every command on the stack, and
-heal/reconcile skip the stack silently. Example: `oura-mcp`.
+heal/reconcile skip the stack silently. A stack may be entirely opt-in: `nova.sh`
+skips it while it has no active services. Example: the `mcp` stack.
 
 ## Healthcheck Patterns
 

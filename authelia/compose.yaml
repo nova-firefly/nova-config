@@ -55,6 +55,12 @@ services:
       - "AUTHELIA_NOTIFIER_SMTP_HOST=${AUTHELIA_NOTIFIER_SMTP_HOST}"
       - "AUTHELIA_NOTIFIER_SMTP_USERNAME=${AUTHELIA_NOTIFIER_SMTP_USERNAME}"
       - "AUTHELIA_NOTIFIER_SMTP_PASSWORD=${AUTHELIA_NOTIFIER_SMTP_PASSWORD}"
+      # OIDC provider for the mcp stack (context/mcp.md). configuration.yml leaves OIDC off
+      # unless all three are set. The names must NOT start with AUTHELIA_: Authelia would
+      # parse them as settings, and hides such secrets from the template.
+      - "NOVA_OIDC_HMAC_SECRET=${AUTHELIA_OIDC_HMAC_SECRET:-}"
+      - "NOVA_OIDC_JWKS_KEY_B64=${AUTHELIA_OIDC_JWKS_KEY_B64:-}"
+      - "NOVA_OIDC_POMERIUM_SECRET_HASH=${AUTHELIA_OIDC_POMERIUM_SECRET_HASH:-}"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://localhost:9091/api/health >/dev/null || exit 1"]
       interval: 30s

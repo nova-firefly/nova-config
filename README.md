@@ -14,7 +14,8 @@ Docker Compose configuration for managing self-hosted services, split into indep
 | **Backup** | `backup/compose.yaml` | Backrest, Duplicati |
 | **Gaming** | `gaming/compose.yaml` | Minecraft server |
 | **Dev** | `dev/compose.yaml` | Claude Dev (Remote Control) |
-| **Tools** | `tools/compose.yaml` | Stirling PDF, Uptime Kuma + AutoKuma, ntfy, Actual, Actual MCP (Claude connector), Oura MCP (opt-in Claude connector) |
+| **Tools** | `tools/compose.yaml` | Stirling PDF, Uptime Kuma + AutoKuma, ntfy, Actual, Actual MCP (Claude connector) |
+| **MCP** | `mcp/compose.yaml` | Claude connectors behind an Authelia sign-in (opt-in): Pomerium, Oura MCP |
 | **Movienight** | `movienight/compose.yaml` | Frontend + Backend + Postgres |
 
 ## Prerequisites

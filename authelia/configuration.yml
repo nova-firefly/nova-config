@@ -76,3 +76,52 @@ notifier:
 identity_validation:
   reset_password:
     jwt_secret: "placeholder-overridden-by-AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET-env"
+
+# OpenID Connect provider. One client: Pomerium, the sign-in gate for the mcp stack
+# (context/mcp.md). The whole block disappears unless all three secrets are set, so
+# Authelia starts normally on a host whose .env isn't filled in.
+{{- if and (env "NOVA_OIDC_HMAC_SECRET") (env "NOVA_OIDC_JWKS_KEY_B64") (env "NOVA_OIDC_POMERIUM_SECRET_HASH") }}
+identity_providers:
+  oidc:
+    hmac_secret: '{{ env "NOVA_OIDC_HMAC_SECRET" }}'
+    jwks:
+      - key: |
+          {{- env "NOVA_OIDC_JWKS_KEY_B64" | b64dec | nindent 10 }}
+    authorization_policies:
+      mcp:
+        default_policy: 'deny'
+        rules:
+          - policy: 'two_factor'
+            subject: 'group:admins'
+    claims_policies:
+      mcp:
+        # Pomerium only re-reads the ID token when it renews a login, so the group it
+        # authorizes on has to be in there.
+        id_token: ['groups']
+    lifespans:
+      custom:
+        mcp:
+          # Must stay longer than cookie_expire in mcp/compose.yaml. Otherwise Pomerium
+          # renews in the background, which uses up the single-use refresh token that
+          # Claude's own renewal needs, and Claude has to sign in again.
+          access_token: '2h'
+          id_token: '2h'
+          # How long Claude can stay unused before it needs a new sign-in.
+          refresh_token: '30d'
+    clients:
+      - client_id: 'pomerium'
+        client_name: 'Pomerium (Claude connectors)'
+        client_secret: '{{ env "NOVA_OIDC_POMERIUM_SECRET_HASH" }}'
+        public: false
+        authorization_policy: 'mcp'
+        claims_policy: 'mcp'
+        lifespan: 'mcp'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://mcp-auth.{{ env "NOVA_DOMAIN" }}/oauth2/callback'
+        scopes: ['openid', 'profile', 'email', 'groups', 'offline_access']
+        response_types: ['code']
+        grant_types: ['authorization_code', 'refresh_token']
+        token_endpoint_auth_method: 'client_secret_basic'
+{{- end }}

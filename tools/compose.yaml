@@ -1,4 +1,4 @@
-# Tools Stack - Stirling PDF, Actual, Oura MCP (opt-in), ntfy, Uptime Kuma, AutoKuma, SnapOtter
+# Tools Stack - Stirling PDF, Actual, ntfy, Uptime Kuma, AutoKuma, SnapOtter
 # Usage: ./nova.sh up tools   (or: docker compose -f tools/compose.yaml up -d)
 # Requires .env file for: NOVA_DOMAIN, TZ
 
@@ -11,31 +11,6 @@ networks:
   socket_proxy:
     external: true
     name: "socket_proxy"
-  # Traefik <-> oura-mcp only. Created by nova.sh. See context/oura-mcp.md.
-  traefik_oura:
-    external: true
-    name: "traefik_oura"
-
-# Shared by oura-mcp (the server) and oura-mcp-auth (the one-time sign-in) so both
-# always run the same image with the same lockdown.
-x-oura-mcp: &oura-mcp
-  # Digest of the image CI built from reviewed commit 000321b. The build attestation
-  # was checked against that commit; redo that check before changing this line
-  # (context/oura-mcp.md "Updating the image"). The tag is only for readers: Docker
-  # uses the digest.
-  image: "ghcr.io/halmsascha/oura-mcp:sha-000321b7f23ebcc735494be4f29e5f0f3ccd460d@sha256:7deb82540c80525c1a6f06f7c4d086f15b7c0b7bd760ea40844f227cb6630fa9"
-  user: "1000:1000"
-  read_only: true
-  tmpfs:
-    - "/tmp:size=16m,mode=1777,noexec,nosuid,nodev"
-  cap_drop:
-    - "ALL"
-  security_opt:
-    - "no-new-privileges:true"
-  mem_limit: "256m"
-  pids_limit: 64
-  volumes:
-    - "oura_mcp_data:/data"   # tokens.json: the only writable path that persists
 
 services:
 
@@ -184,87 +159,6 @@ services:
     volumes:
       - "actual_mcp_data:/data"       # REQUIRED — local budget copy; container fails without it
     # deliberately NO `ports:` — reachable only via Traefik
-
-  # Oura Ring MCP (streamable HTTP) — read-only sleep/readiness/activity data for
-  # Claude. Runbook, security posture and image review: context/oura-mcp.md.
-  #
-  # OPT-IN: does not exist for nova.sh (up, heal, reconcile) until .env has
-  # COMPOSE_PROFILES=oura-mcp. The variables below use soft `:-` defaults on
-  # purpose: compose checks `:?` guards even for inactive profiles, so a hard guard
-  # would break the whole tools stack on a host whose .env isn't filled in yet. With
-  # an empty OURA_MCP_TOKEN the server itself refuses to start.
-  #
-  # PUBLIC + NO Authelia, same reason as actual-mcp: Claude calls from Anthropic's
-  # cloud. The server's own bearer token is the auth.
-  oura-mcp:
-    <<: *oura-mcp
-    container_name: "oura-mcp"
-    profiles: ["oura-mcp"]
-    environment:
-      - "OURA_CLIENT_ID=${OURA_CLIENT_ID:-}"
-      - "OURA_CLIENT_SECRET=${OURA_CLIENT_SECRET:-}"
-      - "OURA_MCP_TOKEN=${OURA_MCP_TOKEN:-}"
-      # The server answers 421 to any other Host header.
-      - "OURA_MCP_ALLOWED_HOSTS=oura-mcp.${NOVA_DOMAIN}"
-      - "OURA_MCP_TRANSPORT=http"
-      - "OURA_MCP_HOST=0.0.0.0"
-      - "OURA_MCP_PORT=8000"
-      - "OURA_TOKEN_STORE=/data/tokens.json"
-      - "TZ=${TZ}"
-    healthcheck:
-      # No curl/wget in the image. /healthz needs no token and is not routed publicly.
-      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz', timeout=5)"]
-      interval: 60s
-      timeout: 10s
-      retries: 3
-      start_period: 15s
-    labels:
-      traefik.enable: "true"
-      # Traefik's default provider network is traefik_default, which this isn't on.
-      traefik.docker.network: "traefik_oura"
-      # Exact path: /healthz and everything else on this host gets Traefik's 404.
-      traefik.http.routers.oura-mcp.rule: "Host(`oura-mcp.${NOVA_DOMAIN}`) && Path(`/mcp`)"
-      traefik.http.routers.oura-mcp.entrypoints: "websecure"
-      traefik.http.routers.oura-mcp.tls: "true"
-      # NO authelia@file — see comment above.
-      traefik.http.routers.oura-mcp.middlewares: "oura-mcp-ratelimit@file"
-      traefik.http.services.oura-mcp.loadbalancer.server.port: "8000"
-      # Edge check: an unauthenticated request must get exactly 401. That proves DNS,
-      # TLS, Traefik and the server are up, and alerts if the token check ever stops
-      # working. Kuma isn't on traefik_oura, so there is no internal check.
-      kuma.oura-mcp-gate.http.name: "Oura MCP (rejects requests without a token)"
-      kuma.oura-mcp-gate.http.url: "https://oura-mcp.${NOVA_DOMAIN}/mcp"
-      kuma.oura-mcp-gate.http.accepted_statuscodes: '["401"]'
-      kuma.oura-mcp-gate.http.max_redirects: "0"
-      kuma.oura-mcp-gate.http.expiry_notification: "true"
-      kuma.oura-mcp-gate.http.parent_name: "edge"
-      # Pinned by digest and updated by hand after a source review; upstream publishes
-      # no version tags for WUD to compare.
-      wud.watch: "false"
-    networks:
-      - "traefik_oura"
-    restart: "unless-stopped"
-    # deliberately NO `ports:` — reachable only via Traefik
-
-  # One-time Oura sign-in. Never started by nova.sh (its profile is never enabled):
-  #   docker compose -f tools/compose.yaml run --rm oura-mcp-auth
-  # Host network because the OAuth callback server binds localhost:8765 only, which a
-  # published port can't reach. That keeps it off the LAN; use an SSH tunnel.
-  oura-mcp-auth:
-    <<: *oura-mcp
-    profiles: ["oura-mcp-auth"]
-    command: ["auth"]
-    environment:
-      - "OURA_CLIENT_ID=${OURA_CLIENT_ID:-}"
-      - "OURA_CLIENT_SECRET=${OURA_CLIENT_SECRET:-}"
-      - "OURA_TOKEN_STORE=/data/tokens.json"
-      - "TZ=${TZ}"
-    healthcheck:
-      disable: true
-    labels:
-      wud.watch: "false"
-    network_mode: "host"
-    restart: "no"
 
   ntfy:
     container_name: "ntfy"
@@ -578,11 +472,6 @@ volumes:
   # authoritative data lives in `actual_data` (backed up via the backup stack).
   # If lost, the MCP re-downloads on next start.
   actual_mcp_data: {}
-
-  # Oura OAuth tokens in plain text. NEVER back up or restore: refresh tokens are
-  # single-use, so an old copy is dead and can invalidate the live one. Recovery is
-  # signing in again (context/oura-mcp.md).
-  oura_mcp_data: {}
 
   stirling_config:
     external: true

@@ -11,10 +11,10 @@ networks:
   socket_proxy:
     external: true
     name: "socket_proxy"
-  # Traefik <-> oura-mcp (tools stack) only. Created by nova.sh. See context/oura-mcp.md.
-  traefik_oura:
+  # Traefik <-> pomerium (mcp stack) only. Created by nova.sh. See context/mcp.md.
+  traefik_mcp:
     external: true
-    name: "traefik_oura"
+    name: "traefik_mcp"
   # Isolated bridge for self-hosted GitHub Actions runners. Carries traffic between
   # each runner and runners-socket-proxy (write-allowlist). Runners also reach the
   # public internet via this network's default gateway (it is NOT marked internal).
@@ -210,9 +210,13 @@ services:
       wud.watch: "true"
       wud.trigger.include: "discord.notify"
     networks:
-      - "traefik_default"
-      - "socket_proxy"
-      - "traefik_oura"
+      traefik_default: {}
+      socket_proxy: {}
+      traefik_mcp:
+        # Pomerium calls Authelia by its public name. This keeps that inside Docker, with
+        # the real certificate, instead of depending on LAN DNS and hairpin NAT.
+        aliases:
+          - "auth.${NOVA_DOMAIN}"
     ports:
       - "80:80/tcp"
       - "443:443/tcp"
