@@ -13,7 +13,7 @@ nothing until `COMPOSE_PROFILES` in `.env` contains `location`.
 
 | Container | Job | Networks |
 |---|---|---|
-| `location-gateway` | nginx, the only way in. 8080 = web page, 8081 = upload path, 8082 = Claude connector | `traefik_default`, edge, `location_mcp` |
+| `location-gateway` | nginx, the only way in. 8080 = web page, 8081 = upload path, 8082 = Claude connector, 8083 = Dawarich to Immich | `traefik_default`, edge, `location_mcp` |
 | `location-app` | Dawarich (web + background jobs) | edge, db, geo |
 | `location-db` / `location-redis` | PostGIS / job queue | db |
 | `location-geocoder` | Photon: coordinates to place name + OpenStreetMap type | geo |
@@ -46,14 +46,15 @@ label is only as good as the map. Fix wrong ones at openstreetmap.org, then refr
 | daily | WUD | Docker Hub | image names |
 | running | the stack's containers | **nothing** | |
 | only with the Claude connector on | the `mcp` stack, answering Claude | Anthropic | **your search results: place names, times and coordinates** |
-| running | your browser | **only `location.${NOVA_DOMAIN}`** | |
+| only when you look at a photo's map in Immich | your browser | `tiles.immich.cloud` | **the map area around the photo** (see "Immich photos") |
+| running | your browser, on Dawarich | **only `location.${NOVA_DOMAIN}`** | |
 
 Two locks enforce the rows for the running containers and your browser: the internal networks, and a `Content-Security-Policy`
 sent by the gateway that makes the browser refuse other sites. Dawarich's own defaults
 (`tyles.dwri.xyz` map tiles, `protomaps.github.io` fonts) are rewritten to local copies.
 Links you click yourself still open normally. Backups leave nova only through Backrest.
 
-Consequences, all intended: supporter-badge checks, the "What's New" widget, Immich,
+Consequences, all intended: supporter-badge checks, the "What's New" widget,
 Photoprism and other integrations, email, and place names or map detail outside your region
 do not work.
 
@@ -208,6 +209,33 @@ those conversations until you delete them.
 
 To change the key, set a new value and recreate `location-gateway` and `mcp-token-proxy`.
 
+## Immich photos
+
+Dawarich can show your Immich photos on the map and, with "Enrich Photos", save a location to
+photos that have none. It has no network in common with Immich: `location-gateway` port 8083
+passes on four calls (search, preview, one photo's details, change one photo) and refuses the
+rest, including delete and originals.
+
+1. Immich → Account settings → API keys → new key with only `asset.read`, `asset.view` and
+   `asset.update`. Leave out `asset.update` if you do not want Enrich Photos: Immich then refuses it.
+2. Dawarich → Settings → Integrations → Immich: URL `http://location-gateway:8083`, and the key.
+3. Enrich Photos is in the map's settings panel, under the tools. Pick dates and a tolerance,
+   scan, untick what looks wrong, then enrich. A notification reports how many were saved.
+
+Before you enrich:
+
+- **There is no undo button.** Start with one day. Immich changes its database and writes a
+  sidecar file (`.xmp`); it does not change the original photo.
+- **The location goes where the photo goes.** People you share an album with, and public links
+  that show metadata, can see it.
+- **Immich's map is not local.** By default your browser loads it from `tiles.immich.cloud`, which
+  then sees the area around a photo you open. Immich → Administration → Settings → Map turns the
+  map off.
+- `asset.update` also covers a photo's description, date and favourite mark. Dawarich 1.26.1
+  sends only latitude and longitude; check again when you upgrade.
+- Links from Dawarich to a photo in Immich do not open, because they use the internal address.
+- "Import Immich data" is something else: it copies photo locations into your history as points.
+
 ## Avoiding duplicates
 
 Dawarich ignores a point only if user, time and position are all identical. Two trackers
@@ -350,6 +378,7 @@ that the phone stopped sending: look at the map now and then.
 |---|---|
 | Upload returns 401 | wrong `LOCATION_INGEST_KEY`, or the gateway was not recreated after adding the API key |
 | Upload returns 403 | request did not come from a private address |
+| Immich connection test fails in Dawarich | URL must be exactly `http://location-gateway:8083`; 401 or 403 = wrong key or a missing permission; 502 = `immich_server` is down |
 | Claude is signed in but `search_visits` fails | `LOCATION_MCP_KEY` differs or is empty: recreate `location-gateway` and `mcp-token-proxy`. Or this stack is down |
 | Claude: "access denied" for a tool | intended for everything except `search_visits` |
 | `network location_mcp ... could not be found` | Compose was run directly before `nova.sh` made the network: `./nova.sh up location` |

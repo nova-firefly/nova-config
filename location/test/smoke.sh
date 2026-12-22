@@ -141,6 +141,46 @@ echo "── 6b. Claude connector (mcp stack)"
 BAR="$bar_name" location/test/mcp.sh check
 wait_healthy
 
+echo "── 6c. Immich: find photos, add a location to one, and nothing else"
+ikey=$(openssl rand -hex 16); echo "::add-mask::$ikey"
+docker run -d --name immich_server --network traefik_default -e "KEY=$ikey" -e "DAY=$day" \
+  -v "$PWD/location/test/immich.mjs:/immich.mjs:ro" node:22-alpine node /immich.mjs >/dev/null
+sleep 2
+relay() { # method path [key]
+  docker exec immich_server node -e 'const [m,p,k]=process.argv.slice(1); fetch("http://location-gateway:8083"+p,{method:m,headers:{"x-api-key":k||"","content-type":"application/json"},body:m==="GET"?undefined:"{}"}).then(r=>console.log(r.status))' "$@"
+}
+photo=/api/assets/00000000-0000-4000-8000-000000000001
+expect "photo search with a wrong key" "$(relay POST /api/search/metadata nope)" 401
+expect "photo details with the key"    "$(relay GET "$photo" "$ikey")" 200
+seen() { docker exec immich_server wget -qO- http://127.0.0.1:2283/calls; }
+before=$(seen | jq '.calls|length')
+expect "deleting photos"               "$(relay DELETE /api/assets "$ikey")" 404
+expect "deleting one photo"            "$(relay DELETE "$photo" "$ikey")" 405
+expect "original photo"                "$(relay GET "$photo/original" "$ikey")" 404
+expect "changing many photos at once"  "$(relay PUT /api/assets "$ikey")" 404
+expect "other Immich pages"            "$(relay GET /api/users/me "$ikey")" 404
+expect "GET on photo search"           "$(relay GET /api/search/metadata "$ikey")" 405
+expect "blocked calls that reached Immich" "$(( $(seen | jq '.calls|length') - before ))" 0
+docker exec location-app wget -q -T 5 -t 1 -O /dev/null http://immich_server:2283/calls && fail "app reached Immich directly" || ok "app cannot reach Immich directly"
+
+rails_run "
+  r = Immich::ConnectionTester.new('http://location-gateway:8083', '$ikey').call
+  abort r.inspect unless r[:success]
+  u = User.first
+  u.update!(settings: u.settings.merge('immich_url' => 'http://location-gateway:8083', 'immich_api_key' => '$ikey'))" && ok "Dawarich's own Immich connection test" || fail "Dawarich's Immich connection test"
+enrich() { web -u test:test -X POST -H "$J" -d @- "https://$HOST/api/v1/immich/$1?api_key=$api"; }
+echo "{\"start_date\":\"$day\",\"end_date\":\"$day\"}" | enrich enrich/scan > /tmp/scan.json
+expect "photos without a location that were matched" "$(jq -r '[.matches[].immich_asset_id]|join(",")' /tmp/scan.json)" "${photo##*/}"
+jq '{assets:[.matches[]|{immich_asset_id,latitude,longitude}]}' /tmp/scan.json | enrich enrich > /tmp/enrich.json
+expect "location updates sent, failed" "$(jq -r '"\(.pending),\(.failed)"' /tmp/enrich.json)" "1,0"
+expect "fields changed in Immich" "$(seen | jq -r '.photos[0].sent')" "latitude,longitude"
+expect "photo that had a location is unchanged" "$(seen | jq -r '.photos[1]|"\(.sent) \(.exifInfo.latitude)"')" "null 43.7311"
+seen | jq -e --argjson lon "${bar_at% *}" --argjson lat "${bar_at#* }" '.photos[0].exifInfo|((.latitude-$lat)|fabs)<0.0001 and ((.longitude-$lon)|fabs)<0.0001' >/dev/null && ok "the photo is now at the bar" || fail "wrong location on the photo"
+for _ in $(seq 20); do [[ $(seen | jq --arg p "GET $photo" '[.calls[]|select(.==$p)]|length') -ge 2 ]] && break; sleep 3; done
+[[ $(seen | jq --arg p "GET $photo" '[.calls[]|select(.==$p)]|length') -ge 2 ]] && ok "Dawarich checked the saved location" || fail "saved location never checked"
+docker rm -f immich_server >/dev/null
+./nova.sh recreate location location-gateway >/dev/null; wait_healthy; ok "gateway starts without Immich"
+
 echo "── 7. Imports: Google Timeline (Android), GPX, GeoJSON"
 cat > /tmp/Timeline.json <<JSON
 {"semanticSegments":[

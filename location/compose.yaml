@@ -62,7 +62,8 @@ configs:
 services:
 
   # Only way in. Port 8080 = web page (Authelia in front), port 8081 = upload path only,
-  # port 8082 = Claude connector only (its own key, no Traefik route).
+  # port 8082 = Claude connector only (its own key, no Traefik route), port 8083 = the few
+  # Immich calls Dawarich may make (no Traefik route).
   location-gateway:
     image: "nginxinc/nginx-unprivileged:1.31.7-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e"
     container_name: "location-gateway"
