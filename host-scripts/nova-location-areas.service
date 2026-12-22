@@ -1,0 +1,11 @@
+[Unit]
+Description=Add location map data for newly visited US counties
+After=docker.service network-online.target
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/nova-location-areas.sh
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nova-location-areas

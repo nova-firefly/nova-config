@@ -36,10 +36,10 @@ label is only as good as the map. Fix wrong ones at openstreetmap.org, then refr
 
 | When | From | To | What it reveals |
 |---|---|---|---|
-| `setup.sh` only | setup jobs and host `curl` | `download.geofabrik.de` | your region file, and the states of extra areas (not the counties) |
-| `setup.sh` only | setup jobs and host `curl` | `build.protomaps.com`, `build-metadata.protomaps.dev` | your map box, and the states of extra areas (not the counties) |
-| `setup.sh` only | setup jobs | `www2.census.gov` | nothing personal: one file with every US county |
-| `setup.sh` only | setup jobs | `github.com`, `codeload.github.com` | nothing personal |
+| map setup and updates | setup jobs and host `curl` | `download.geofabrik.de` | your region file, and states you visited or listed (not the counties) |
+| map setup and updates | setup jobs and host `curl` | `build.protomaps.com`, `build-metadata.protomaps.dev` | your map area, and states you visited or listed (not the counties) |
+| map setup and updates | setup jobs | `www2.census.gov` | nothing personal: one file with every US county |
+| map setup and updates | setup jobs | `github.com`, `codeload.github.com` | nothing personal |
 | image pulls | Docker | Docker Hub | image names |
 | daily | WUD | Docker Hub | image names |
 | running | the stack's containers | **nothing** | |
@@ -171,24 +171,35 @@ Tested in CI with ten years of made-up data (456,000 points, 37 MB file): stored
 place lookups done after 50 minutes, Redis peak 135 MB, database 634 MB. Expect it to be slower on
 nova. `docker stats location-redis` shows how close it is to its limit.
 
-## Adding places you travel to
+## Places you travel to
 
-Place names and map detail exist only for the main region plus `LOCATION_EXTRA_AREAS`: a list of
-US counties, or whole states. Nothing is looked up online, because Dawarich looks up every GPS
-point, so an online service would receive most of a trip's route.
+Place names and detailed maps exist for the main region plus the US counties in the cache. A
+nightly timer adds counties by itself. Nothing is looked up online per place: Dawarich looks up
+every GPS point, so an online service would receive most of a trip's route.
 
-1. `location/setup.sh missing` lists counties with visits but no map data. It runs on nova only
-   and prints county names and counts. **Claude sessions must not run it**: the list is personal.
-2. Add the ones you want to `LOCATION_EXTRA_AREAS` in `.env`, such as `delaware/kent-county`. A state
-   alone (`rhode-island`) adds all of it. Outside the US, only the main region setting works.
-3. `location/setup.sh sizes`, then run setup as in Setup step 3. The stack keeps running on the old
-   data. The whole index is rebuilt, so allow the main region's time plus a little per county.
-4. In Dawarich: Settings → Background jobs → "Start reverse geocoding", then "Re-run detection on
-   full history" to name older visits.
+Install once: `sudo ./host-scripts/install-nova-location-areas.sh`. At 02:40 it runs
+`location/setup.sh auto`, which:
 
-The state file is downloaded, the county is cut out on nova, and the rest is deleted. A county
-needs far less than its state: Kent County is 4 MB of Delaware's 22 MB. Borders are exact, so a
-place just across a county line needs that county too.
+1. compares visits with public county boundaries, on nova only, and stops if nothing is new;
+2. downloads the **state** files, cuts out the new counties and keeps only those;
+3. rebuilds the place index (as long as the first setup took) while the old one keeps working;
+4. re-runs visit detection so earlier visits there get names. Confirmed visits are not touched.
+
+It queues at most about 5 GB of new states per night, most visited first, and continues the next
+night. It skips a night with under 5 GB of RAM free, and fails with a push message when disk is
+short. Later trips to the same state download that state's places file again but reuse map pieces.
+
+**What it reveals:** Geofabrik and Protomaps see your IP address asking for a state, usually the
+night after you got there. Never the county, place or time. To avoid that, do not install the timer
+and run `location/setup.sh auto` whenever you like.
+
+- `location/setup.sh missing` lists what the next run would add. **Claude sessions must not run it,
+  and must not read `journalctl -u nova-location-areas`**: visited places are personal. The run
+  log and push messages contain counts only.
+- `LOCATION_EXTRA_AREAS` in `.env` adds counties or whole states before you go there.
+- Outside the US nothing is added automatically. Only the main region setting works there.
+- The list of added counties is `/srv/location/build/cache/auto.txt`. Delete a line and run
+  `location/setup.sh` to drop one, though a visit there adds it again.
 
 ## Export and API
 
@@ -243,7 +254,8 @@ start, so an older image may not run on a newer database.
 **Rollback:** put the old tag and digest back, then do a real restore of the backup from step 2
 before starting the old version. Do not jump Postgres major versions by changing the tag.
 
-**Refresh map data** once or twice a year: `location/setup.sh`. The stack keeps running.
+**Refresh map data** once or twice a year: `location/setup.sh`. The stack keeps running. It downloads
+everything again, including the counties that were added automatically.
 
 ## Turning it off, and deleting everything
 
@@ -276,5 +288,5 @@ that the phone stopped sending: look at the map now and then.
 | Upload returns 403 | request did not come from a private address |
 | Map is blank | `setup.sh` not finished, or outside `LOCATION_MAP_BBOX` and `LOCATION_EXTRA_AREAS` |
 | `location-geocoder` restarts | `setup.sh` not finished: no `photon.jar` or index |
-| Visits have no names | outside your areas (`location/setup.sh missing`), or the geocoder was down. Settings → Background jobs → "Start reverse geocoding" |
+| Visits have no names | in a county not added yet (`location/setup.sh missing`), or the geocoder was down. Settings → Background jobs → "Start reverse geocoding" |
 | Wrong venue in a dense street | open the visit and pick from the nearby places |

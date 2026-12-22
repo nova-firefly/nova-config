@@ -153,13 +153,12 @@ sleep 10
 web -u test:test "https://$HOST/api/v1/imports?api_key=$api" | jq -r '.[]|[.name,.source,.status,.points_count,.error_message]|@tsv' | tee /tmp/imports.tsv
 expect "imports with points" "$(sql 'select count(distinct import_id) from points where import_id is not null')" 3
 
-echo "── 7b. Extra areas: one county of Delaware has map data, its neighbour does not"
+echo "── 7b. A new county is noticed and added automatically"
 pois() { docker exec location-app wget -qO- "http://location-geocoder:2322/reverse?lon=$1&lat=$2&radius=3&limit=5&osm_tag=amenity:restaurant" | jq '.features|length'; }
 [[ "$(pois -75.524 39.158)" -gt 0 ]] && ok "restaurants found in the listed county" || fail "listed county has no places"
 expect "restaurants in the county not listed" "$(pois -75.385 38.690)" 0
 tile() { web -u test:test -o /dev/null -w '%{size_download}' "https://$HOST/basemap/$1.mvt"; }
 [[ "$(tile 14/4754/6252)" -gt 1000 ]] && ok "map detail in the listed county" || fail "no map detail in the listed county"
-[[ "$(tile 14/4761/6279)" -lt 1000 ]] && ok "no map detail in the county not listed" || fail "county cut did not apply to the map"
 stay() { for m in 00 05 10 15 20 25 30 35; do point "$1" "$2:$m"; done; }
 day=$(date -u -d '3 days ago' +%F)
 { stay "-75.5240 39.1580" 10; stay "-75.3850 38.6900" 15; } > /tmp/track.jsonl; send
@@ -168,6 +167,15 @@ sleep 5; location/setup.sh missing | tee /tmp/missing
 grep -q 'delaware/sussex-county' /tmp/missing && ok "visited county without map data is listed" || fail "missing county not listed"
 grep -q 'delaware/kent-county' /tmp/missing && fail "covered county listed as missing" || ok "covered county is not listed"
 grep -qE '[0-9]+\.[0-9]{2}' /tmp/missing && fail "coordinates in the list" || ok "the list has no coordinates"
+location/setup.sh auto | tee /tmp/auto; grep -q 'AUTO: added 1 new counties' /tmp/auto && ok "the new county was added" || fail "auto did not add it"
+grep -qiE 'delaware|sussex' /tmp/auto && fail "auto output names the place" || ok "auto output has counts only"
+[[ "$(pois -75.385 38.690)" -gt 0 ]] && ok "restaurants found in the new county" || fail "new county has no places"
+[[ "$(pois -75.524 39.158)" -gt 0 ]] && ok "the first county is still there" || fail "first county lost"
+[[ "$(tile 14/4761/6279)" -gt 1000 ]] && ok "map detail in the new county" || fail "no map detail in the new county"
+named() { sql "select count(*) from visits where deleted_at is null and coalesce(name,'')<>'' and started_at::date='$day' and extract(hour from started_at) between 14 and 15"; }
+for _ in $(seq 24); do [[ "$(named)" -gt 0 ]] && break; sleep 5; done
+[[ "$(named)" -gt 0 ]] && ok "the earlier visit now has a name" || fail "the earlier visit still has no name"
+location/setup.sh auto | tee /tmp/auto; grep -q 'AUTO: nothing new' /tmp/auto && ok "a second run does nothing" || fail "auto is not stable"
 day=$(date -u -d yesterday +%F)
 
 echo "── 8. Full export"

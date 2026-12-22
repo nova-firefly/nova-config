@@ -184,7 +184,10 @@ check_host_script_drift() {
     "host-scripts/nova-heal.timer:/etc/systemd/system/nova-heal.timer" \
     "host-scripts/nova-reconcile.sh:/usr/local/bin/nova-reconcile.sh" \
     "host-scripts/nova-reconcile.service:/etc/systemd/system/nova-reconcile.service" \
-    "host-scripts/nova-reconcile.timer:/etc/systemd/system/nova-reconcile.timer"; do
+    "host-scripts/nova-reconcile.timer:/etc/systemd/system/nova-reconcile.timer" \
+    "host-scripts/nova-location-areas.sh:/usr/local/bin/nova-location-areas.sh" \
+    "host-scripts/nova-location-areas.service:/etc/systemd/system/nova-location-areas.service" \
+    "host-scripts/nova-location-areas.timer:/etc/systemd/system/nova-location-areas.timer"; do
     src="${pair%%:*}"; dst="${pair#*:}"
     [[ -f "$src" && -f "$dst" ]] || continue
     if ! cmp -s <(sed "s|@NOVA_CONFIG_DIR@|${repo_dir}|g" "$src") "$dst"; then

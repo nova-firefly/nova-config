@@ -19,15 +19,15 @@ get_osm() { # url file
 }
 
 areas() { # county boundaries for the whole US: the same download whatever you chose
-  mkdir -p /build/areas
-  if ! echo "${COUNTIES_SHA256}  /build/areas/counties.zip" | sha256sum -c --quiet 2>/dev/null >&2; then
-    get "$COUNTIES_URL" /build/areas/counties.zip
-    echo "${COUNTIES_SHA256}  /build/areas/counties.zip" | sha256sum -c --quiet >&2
+  [[ -d /build/cache ]] || mkdir -m 700 /build/cache
+  if ! echo "${COUNTIES_SHA256}  /build/cache/counties.zip" | sha256sum -c --quiet >/dev/null 2>&1; then
+    get "$COUNTIES_URL" /build/cache/counties.zip
+    echo "${COUNTIES_SHA256}  /build/cache/counties.zip" | sha256sum -c --quiet >&2
   fi
   cd /var/app && bundle exec ruby /areas.rb "$1"
 }
 
-case "${1:?usage: fetch.sh photon|assets|plan|boundaries|osm|publish-tiles|publish-geocoder}" in
+case "${1:?usage: fetch.sh <step>, see setup.sh}" in
   photon)
     if echo "${PHOTON_SHA256}  /photon/photon.jar" | sha256sum -c --quiet 2>/dev/null; then
       echo "Photon ${PHOTON_VERSION} already present"; exit 0
@@ -46,20 +46,33 @@ case "${1:?usage: fetch.sh photon|assets|plan|boundaries|osm|publish-tiles|publi
     rm -rf /build/assets /build/assets.tar.gz
     ;;
   plan|boundaries) areas "$1" ;;
+  forget)   # the list of automatically added counties stays
+    [[ -d /build/cache ]] || mkdir -m 700 /build/cache
+    rm -f /build/cache/*.pbf /build/cache/*.areas /build/cache/base.url /build/cache/*.pmtiles /build/cache/tiles-*.txt
+    ;;
+  queue) cat > /build/cache/auto.pending ;;   # becomes permanent in publish-geocoder
+  has-overview) if [[ -f /build/cache/overview.pmtiles ]]; then echo yes; else echo no; fi ;;
+  keep)     # a finished map piece moves to the cache, its tile list last
+    mv "/build/plan/$2.pmtiles" "/build/cache/$2.pmtiles"
+    if [[ -f "/build/plan/$2.txt" ]]; then mv "/build/plan/$2.txt" "/build/cache/$2.txt"; fi
+    rm -f /build/plan/wide.pmtiles
+    ;;
+  pieces)
+    echo /build/cache/overview.pmtiles
+    for t in /build/cache/tiles-*.txt; do echo "${t%.txt}.pmtiles"; done
+    ;;
   osm)
-    if [[ -z "$LOCATION_EXTRA_AREAS" ]]; then
-      get_osm "$LOCATION_OSM_PBF_URL" /build/region.osm.pbf
-    else   # cut.sh joins these into region.osm.pbf
-      get_osm "$LOCATION_OSM_PBF_URL" /build/base.osm.pbf
-      while read -r state _; do
-        get_osm "${LOCATION_US_EXTRACTS_URL}/${state}-latest.osm.pbf" "/build/areas/${state}.osm.pbf"
-      done < /build/areas/states.txt
+    if [[ "$(cat /build/cache/base.url 2>/dev/null || true)" != "$LOCATION_OSM_PBF_URL" ]]; then
+      get_osm "$LOCATION_OSM_PBF_URL" /build/cache/base.osm.pbf
+      echo "$LOCATION_OSM_PBF_URL" > /build/cache/base.url
     fi
+    while read -r state _ need; do
+      if [[ "$need" == get ]]; then get_osm "${LOCATION_US_EXTRACTS_URL}/${state}-latest.osm.pbf" "/build/plan/${state}.osm.pbf"; fi
+    done < /build/plan/states.txt
     ;;
   publish-tiles)
     chmod a+r /build/basemap.pmtiles
     mv /build/basemap.pmtiles /maps/tiles/basemap.pmtiles
-    rm -f /build/tiles-wide.pmtiles
     ;;
   publish-geocoder)
     [[ -d /build/photon/photon_data ]] || { echo "Photon import produced no data" >&2; exit 1; }
@@ -67,7 +80,10 @@ case "${1:?usage: fetch.sh photon|assets|plan|boundaries|osm|publish-tiles|publi
     rm -rf /photon/photon_data.old
     if [[ -d /photon/photon_data ]]; then mv /photon/photon_data /photon/photon_data.old; fi
     mv /photon/photon_data.new /photon/photon_data
-    rm -rf /photon/photon_data.old /build/photon /build/region.osm.pbf /build/region.md5
+    rm -rf /photon/photon_data.old /build/photon /build/region.osm.pbf /build/region.md5 /build/plan
+    if [[ -f /build/cache/auto.pending ]]; then
+      cat /build/cache/auto.pending >> /build/cache/auto.txt; rm /build/cache/auto.pending
+    fi
     ;;
   *) echo "unknown step: $1" >&2; exit 1 ;;
 esac

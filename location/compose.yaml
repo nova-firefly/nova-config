@@ -415,7 +415,7 @@ services:
       - "${LOCATION_DATA_PATH:-/srv/location}/geocoder:/photon"
       - "${LOCATION_DATA_PATH:-/srv/location}/maps:/maps"
 
-  # Cuts counties out of state files. Only used with LOCATION_EXTRA_AREAS.
+  # Cuts counties out of state files and joins them with the main region.
   location-cut:
     image: "iboates/osmium:1.19.0@sha256:b051860d7c60841f9cea53a7a2dc61340f042900f0632d5ab9aca78641e16089"
     profiles: ["location-setup"]
