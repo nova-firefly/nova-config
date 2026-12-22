@@ -11,6 +11,10 @@ networks:
   socket_proxy:
     external: true
     name: "socket_proxy"
+  # Traefik <-> oura-mcp (tools stack) only. Created by nova.sh. See context/oura-mcp.md.
+  traefik_oura:
+    external: true
+    name: "traefik_oura"
   # Isolated bridge for self-hosted GitHub Actions runners. Carries traffic between
   # each runner and runners-socket-proxy (write-allowlist). Runners also reach the
   # public internet via this network's default gateway (it is NOT marked internal).
@@ -208,6 +212,7 @@ services:
     networks:
       - "traefik_default"
       - "socket_proxy"
+      - "traefik_oura"
     ports:
       - "80:80/tcp"
       - "443:443/tcp"

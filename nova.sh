@@ -122,6 +122,13 @@ ensure_internal_webhook_network() {
   docker network create --internal internal_webhook 2>/dev/null || true
 }
 
+ensure_traefik_oura_network() {
+  # Only traefik (infra) and oura-mcp (tools) join this. Not --internal: oura-mcp
+  # must reach Oura's API. Name sorts after traefik_default on purpose, see
+  # context/oura-mcp.md "Network".
+  docker network create traefik_oura 2>/dev/null || true
+}
+
 # --- Extract external volume names from a compose file ---
 # Scans for volumes blocks and prints keys that have external: true beneath them.
 
@@ -326,6 +333,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
+    ensure_traefik_oura_network
     if [[ -z "$STACK" ]]; then
       for s in "${ALL_STACKS[@]}"; do
         echo "==> $s"
@@ -356,6 +364,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
+    ensure_traefik_oura_network
     if [[ -z "$STACK" ]]; then
       for s in "${ALL_STACKS[@]}"; do
         echo "==> $s"
@@ -376,6 +385,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
+    ensure_traefik_oura_network
     # Optional third argument: single service name within the stack
     SERVICE=""
     if [[ -n "${1:-}" && ! "${1:-}" =~ ^- ]]; then
@@ -447,6 +457,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
+    ensure_traefik_oura_network
     echo "==> Creating external volumes for all stacks..."
     for s in "${ALL_STACKS[@]}"; do
       file="${s}/compose.yaml"
@@ -534,6 +545,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
+    ensure_traefik_oura_network
 
     heal_failed=()
 
@@ -589,6 +601,7 @@ case "$CMD" in
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
+    ensure_traefik_oura_network
 
     recovered_stacks=()
 

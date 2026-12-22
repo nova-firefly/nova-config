@@ -261,6 +261,14 @@ networks:
     name: "traefik_default"
 ```
 
+### Dedicated Traefik network (public service with sensitive data)
+On `traefik_default` every container can reach every other one directly, skipping Traefik. To
+avoid that, give the service its own external network, attach only it and `traefik`, add an
+`ensure_*_network` call in `nova.sh`, and set `traefik.docker.network: "<network>"` on the
+service (Traefik defaults to `traefik_default`). Pick a name that sorts after `traefik_default`
+so Traefik's default gateway doesn't move. Traefik must be recreated to join. Example:
+`traefik_oura` (`context/oura-mcp.md`).
+
 ### Internal-only network (DB isolation)
 ```yaml
 networks:
@@ -309,6 +317,13 @@ Each compose file begins with a comment block:
   missing `TZ`, so its 02:00–05:00 "butler" maintenance window (chapter thumbnails, deep
   analysis) actually ran 20:00–23:00 Mountain and competed with prime-time transcodes.
   Audit with: `grep -L 'TZ=' */compose.yaml` and check per-service inside each file.
+
+### Opt-in services (compose profiles)
+A new service that needs secrets not yet in the host's `.env` gets
+`profiles: ["<service>"]` and soft `${VAR:-}` defaults, and is switched on with
+`COMPOSE_PROFILES=<service>` in `.env`. Don't use `${VAR:?}` for it: compose checks that guard
+even for inactive profiles, so one missing value breaks every command on the stack, and
+heal/reconcile skip the stack silently. Example: `oura-mcp`.
 
 ## Healthcheck Patterns
 
