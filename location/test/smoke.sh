@@ -86,8 +86,17 @@ expect "upload key cannot read"    "$(code -H "Authorization: Bearer $key" "http
 expect "oversized upload"          "$(code -X POST -H "$J" -H "Authorization: Bearer $key" -d "$(printf '%05000d' 0)" "$U")" 413
 
 echo "── 6. A made-up evening: a bar, then a restaurant"
-near() { docker exec location-app wget -qO- "http://location-geocoder:2322/reverse?lon=7.4246&lat=43.7357&radius=5&limit=1&osm_tag=amenity:$1" | jq -r '.features[0]|[(.geometry.coordinates|map(tostring)|join(" ")),.properties.name]|@tsv'; }
-IFS=$'\t' read -r bar_at bar_name < <(near bar); IFS=$'\t' read -r food_at food_name < <(near restaurant)
+# Nearest named venue of a type that is at least `min` metres from "lon lat". Closer than the
+# visit radius (100 m by default), Dawarich merges two venues into one visit.
+near() { # type min "lon lat"
+  docker exec location-app wget -qO- "http://location-geocoder:2322/reverse?lon=7.4246&lat=43.7357&radius=5&limit=50&osm_tag=amenity:$1" |
+    jq -r --argjson min "$2" --argjson x "${3% *}" --argjson y "${3#* }" '
+      [.features[]|select(.properties.name)
+       |select(((((.geometry.coordinates[0]-$x)*80400)|.*.)+(((.geometry.coordinates[1]-$y)*111200)|.*.)|sqrt)>=$min)][0]
+      |[(.geometry.coordinates|map(tostring)|join(" ")),.properties.name]|@tsv'
+}
+IFS=$'\t' read -r bar_at bar_name < <(near bar 0 "7.4246 43.7357")
+IFS=$'\t' read -r food_at food_name < <(near restaurant 400 "$bar_at")
 echo "bar: $bar_name / restaurant: $food_name"
 day=$(date -u -d yesterday +%F)
 point() { # "lon lat" time
