@@ -127,7 +127,10 @@ for c in pomerium mcp-token-proxy location-gateway location-app location-db loca
   grep -qF "$key" "$T/log" && echo "$c: key" >> "$T/leak"
 done
 [[ ! -s "$T/leak" ]] && ok "logs are clean" || { cat "$T/leak"; fail "private text in logs"; }
-docker logs pomerium 2>&1 | grep -q '"mcp-tool":"get_timeline".*"deny":true' && ok "Pomerium logged the refused tool" || fail "no refusal in Pomerium's log"
+# To a file first: grep -q stops at the match, and pipefail would report docker's broken pipe.
+docker logs pomerium > "$T/log" 2>&1
+grep -q '"mcp-tool":"get_timeline".*"deny":true' "$T/log" && ok "Pomerium logged the refused tool" ||
+  { grep '"mcp-tool"' "$T/log" | tail -3; fail "no refusal in Pomerium's log"; }
 
 echo "── MCP 8. Same rate limit as oura-mcp"
 for _ in $(seq 45); do curl -sk -o /dev/null -w '%{http_code}\n' --resolve "location-mcp.nova.test:443:$PROXY_IP" https://location-mcp.nova.test/mcp; done | sort | uniq -c | tee "$T/rate"
