@@ -171,5 +171,5 @@ echo "── 13. No coordinates in container logs"
 for c in location-app location-gateway location-geocoder location-tiles traefik; do docker logs "$c" 2>&1 | grep -E '43\.7[0-9]{2}|[?&]lat=' | head -3 | sed "s/^/$c: /" || true; done | tee /tmp/leak
 [[ ! -s /tmp/leak ]] && ok "logs are clean" || fail "coordinates in logs"
 
-docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'; sudo du -sh /srv/location/* ; docker images --format '{{.Size}}\t{{.Repository}}' | sort -u
+docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'; sudo sh -c 'du -sh /srv/location/*' ; docker images --format '{{.Size}}\t{{.Repository}}' | sort -u
 echo "ALL TESTS PASSED"
