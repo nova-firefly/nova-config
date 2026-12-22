@@ -23,6 +23,11 @@ trap 'rm -rf "$work"' EXIT
 
 remote_size() { curl -fsSIL --retry 5 --retry-all-errors "$1" | tr -d '\r' | awk 'tolower($1)=="content-length:"{n=$2} END{print n+0}'; }
 
+rails_run() { # the app key is a secret file, so `docker exec` has to load it itself
+  # shellcheck disable=SC2016  # expanded inside the container
+  docker exec -u 1000 location-app sh -c 'export SECRET_KEY_BASE="$(cat /run/secrets/location_secret_key_base)"; exec bundle exec rails runner "$1"' sh "$1"
+}
+
 one_at_a_time() { exec 9<setup.sh; flock -n 9 || { echo "AUTO: skipped, another setup run is active"; exit 0; }; }
 
 sizes() {
@@ -184,12 +189,17 @@ run location-fetch publish-tiles
 run location-fetch publish-geocoder
 if [[ -n "$geocoder_up" ]]; then docker start location-geocoder >/dev/null; docker restart location-tiles >/dev/null; fi
 
+if [[ -n "$geocoder_up" && -n "$(docker ps -q -f name=^location-app$)" ]]; then
+  for _ in $(seq 60); do [[ "$(docker inspect -f '{{.State.Health.Status}}' location-geocoder)" == healthy ]] && break; sleep 5; done
+  # Dawarich keeps lookup answers for a day, including "nothing found here".
+  # (Geocoder's own expire(:all) forgets the key prefix and deletes nothing.)
+  rails_run 'store = Geocoder.config.cache; store.scan_each(match: "geocoder:*") { |key| store.del(key) }'
+fi
+
 if [[ "${1:-all}" == "auto" ]]; then
   step "Naming past visits"
-  for _ in $(seq 60); do [[ "$(docker inspect -f '{{.State.Health.Status}}' location-geocoder)" == healthy ]] && break; sleep 5; done
   # Re-detects the whole history in the background. Visits you confirmed or edited are kept.
-  # shellcheck disable=SC2016  # expanded inside the container
-  docker exec -u 1000 location-app sh -c 'export SECRET_KEY_BASE="$(cat /run/secrets/location_secret_key_base)"; exec bundle exec rails runner "User.ids.each { |id| Visits::UserRedetectJob.perform_later(id) }"'
+  rails_run 'User.ids.each { |id| Visits::UserRedetectJob.perform_later(id) }'
   echo "AUTO: added ${added} new counties"
   exit 0
 fi
