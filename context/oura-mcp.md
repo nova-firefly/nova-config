@@ -66,6 +66,8 @@ Do these in order, over SSH on nova, from the nova-config directory.
   a 401 like any other wrong token.
 - **Exposed paths:** `/mcp` and the OAuth endpoints Claude needs, each matched exactly.
   `/healthz` is not public.
+- **`oura-mcp` can't call `mcp-token-proxy`**, which would hand it the other servers' data
+  (`context/mcp.md` "Why mcp-token-proxy exists").
 - **Container:** UID 1000, read-only root, 16 MB `/tmp`, all capabilities dropped,
   `no-new-privileges`, 256 MB memory, 64 processes, no host ports. Only `/data` is writable.
 - **Rate limit:** `mcp-ratelimit@file`, 60 requests/min per IP with a burst of 30.

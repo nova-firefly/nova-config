@@ -139,9 +139,19 @@ except Exception:
     print("000")
 PY
 }
-c="$(inside http://mcp-token-proxy:8001/mcp none)"
+# Through the address Pomerium uses. mcp-token-proxy listens nowhere else.
+c="$(docker exec mcp-token-proxy wget -S -O /dev/null -T 15 \
+      --post-data '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"verify","version":"1"}}}' \
+      --header 'Content-Type: application/json' --header 'Accept: application/json, text/event-stream' \
+      http://mcp-token-proxy-gateway:8001/mcp 2>&1 | grep -oE 'HTTP/1\.[01] [0-9]{3}' | tail -n 1 | cut -d ' ' -f 2)"
 if [[ "$c" == "200" ]]; then ok "mcp-token-proxy -> oura-mcp works with the right token"
 else bad "mcp-token-proxy -> oura-mcp returned '${c:-nothing}', expected 200"; fi
+# 000 = connection refused. An open port would hand the other servers' data to oura-mcp.
+for port in 8001 8002; do
+  c="$(inside "http://mcp-token-proxy:$port/mcp" none)"
+  if [[ "$c" == "000" ]]; then ok "oura-mcp can't use mcp-token-proxy:$port"
+  else bad "SECURITY: oura-mcp reached mcp-token-proxy:$port ('${c:-nothing}')"; fi
+done
 expect_401 "oura-mcp directly, no token"    "$(inside http://127.0.0.1:8000/mcp none)"
 expect_401 "oura-mcp directly, wrong token" "$(inside http://127.0.0.1:8000/mcp wrong)"
 
@@ -154,7 +164,7 @@ for ctr in pomerium mcp-token-proxy oura-mcp; do
   problems=""
   [[ "$running" == "true" ]]               || problems+=" not-running"
   [[ -n "$user" && "$user" != 0* && "$user" != root* ]] || problems+=" runs-as-root"
-  [[ "$ro" == "true" || "$ctr" == "pomerium" ]] || problems+=" writable-root"
+  [[ "$ro" == "true" || "$ctr" == "pomerium" || "$ctr" == "mcp-token-proxy" ]] || problems+=" writable-root"
   [[ "$caps" == "[ALL]" ]]                 || problems+=" capabilities"
   [[ "$sec" == *no-new-privileges* && "$sec" != *no-new-privileges:false* ]] || problems+=" new-privileges"
   [[ "$ports" == "0" ]]                    || problems+=" published-ports"
