@@ -6,7 +6,7 @@ const origin = "https://location.nova.test"
 const login = { email: "test@example.com", password: "made-up-password-1" }
 const browser = await chromium.launch({
   channel: "chrome",
-  args: ["--host-resolver-rules=MAP location.nova.test 127.0.0.1", "--enable-unsafe-swiftshader"],
+  args: [`--host-resolver-rules=MAP location.nova.test ${process.env.PROXY_IP}`, "--enable-unsafe-swiftshader"],
 })
 const context = await browser.newContext({
   ignoreHTTPSErrors: true,

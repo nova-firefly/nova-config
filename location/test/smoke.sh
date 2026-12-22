@@ -11,7 +11,7 @@ HOST=location.nova.test
 ok()   { echo "PASS  $*"; }
 fail() { echo "FAIL  $*"; exit 1; }
 expect() { [[ "$2" == "$3" ]] && ok "$1 ($2)" || fail "$1: got '$2', wanted '$3'"; }
-web()  { curl -sk --resolve "$HOST:443:127.0.0.1" "$@"; }
+web()  { curl -sk --resolve "$HOST:443:$PROXY_IP" "$@"; }
 code() { web -o /dev/null -w '%{http_code}' "$@"; }
 sql()  { docker exec location-db psql -U location -d location -Atc "$1"; }
 on_exit() { rc=$?; [[ $rc -eq 0 ]] || { docker ps -a; for c in location-app location-gateway location-geocoder location-tiles location-backup location-db; do echo "── $c"; docker logs --tail 40 "$c" 2>&1 || true; done; }; exit $rc; }
@@ -41,10 +41,12 @@ http:
         removeHeader: true
         users: ['test:$(openssl passwd -apr1 test)']
 YAML
-docker run -d --name traefik --network traefik_default -p 443:443 \
+docker run -d --name traefik --network traefik_default \
   -v /var/run/docker.sock:/var/run/docker.sock:ro -v /tmp/traefik:/dyn:ro traefik:v3.6 \
   --providers.docker.exposedByDefault=false --providers.docker.network=traefik_default \
   --providers.file.directory=/dyn --entrypoints.websecure.address=:443 >/dev/null
+# Straight to the container: port 443 on the CI machine may be taken.
+PROXY_IP=$(docker inspect -f '{{.NetworkSettings.Networks.traefik_default.IPAddress}}' traefik); export PROXY_IP
 ./nova.sh up location
 wait_healthy() { # the app plus the five others that have a healthcheck
   for _ in $(seq 90); do
