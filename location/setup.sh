@@ -192,8 +192,7 @@ if [[ -n "$geocoder_up" ]]; then docker start location-geocoder >/dev/null; dock
 if [[ -n "$geocoder_up" && -n "$(docker ps -q -f name=^location-app$)" ]]; then
   for _ in $(seq 60); do [[ "$(docker inspect -f '{{.State.Health.Status}}' location-geocoder)" == healthy ]] && break; sleep 5; done
   # Dawarich keeps lookup answers for a day, including "nothing found here".
-  # (Geocoder's own expire(:all) forgets the key prefix and deletes nothing.)
-  rails_run 'store = Geocoder.config.cache; store.scan_each(match: "geocoder:*") { |key| store.del(key) }'
+  rails_run 'Geocoder::Lookup.get(:photon).cache.expire(:all)'
 fi
 
 if [[ "${1:-all}" == "auto" ]]; then
