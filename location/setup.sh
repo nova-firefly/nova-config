@@ -28,6 +28,17 @@ rails_run() { # the app key is a secret file, so `docker exec` has to load it it
   docker exec -u 1000 location-app sh -c 'export SECRET_KEY_BASE="$(cat /run/secrets/location_secret_key_base)"; exec bundle exec rails runner "$1"' sh "$1"
 }
 
+# Before any big download: Docker Hub allows 100 requests an hour without an account, and
+# WUD shares that allowance.
+get_images() {
+  local image images
+  images=$(docker compose --profile location-setup config --images | sort -u)
+  for image in $images; do
+    docker image inspect "$image" >/dev/null 2>&1 && continue
+    docker pull -q "$image" >/dev/null || { echo "AUTO: FAILED, could not download the image ${image%%@*} (Docker Hub limit?)"; exit 1; }
+  done
+}
+
 one_at_a_time() { exec 9<setup.sh; flock -n 9 || { echo "AUTO: skipped, another setup run is active"; exit 0; }; }
 
 sizes() {
@@ -165,6 +176,9 @@ else
   run location-fetch forget   # drop cached map data so everything below is fresh
 fi
 
+step "Container images"
+get_images
+
 step "Geocoder program, map fonts and icons"
 run location-fetch photon
 run location-fetch assets
@@ -192,6 +206,9 @@ while read -r name how; do
 done < "$work/tiles"
 mapfile -t pieces < <(run location-fetch pieces)
 tiles merge "${pieces[@]}" /build/basemap.pmtiles
+# Switch the map now: it does not depend on the slow steps below, which may still fail.
+run location-fetch publish-tiles
+if [[ -n "$(docker ps -q -f name=^location-tiles$)" ]]; then docker restart location-tiles >/dev/null; fi
 
 step "OpenStreetMap extracts"
 run location-fetch osm
@@ -211,12 +228,11 @@ done
 run location-geocoder-import
 cleanup
 
-step "Switching to the new data"
+step "Switching to the new place index"
 geocoder_up=$(docker ps -q -f name=^location-geocoder$)
 [[ -n "$geocoder_up" ]] && docker stop location-geocoder >/dev/null
-run location-fetch publish-tiles
 run location-fetch publish-geocoder
-if [[ -n "$geocoder_up" ]]; then docker start location-geocoder >/dev/null; docker restart location-tiles >/dev/null; fi
+if [[ -n "$geocoder_up" ]]; then docker start location-geocoder >/dev/null; fi
 
 if [[ -n "$geocoder_up" && -n "$(docker ps -q -f name=^location-app$)" ]]; then
   for _ in $(seq 60); do [[ "$(docker inspect -f '{{.State.Health.Status}}' location-geocoder)" == healthy ]] && break; sleep 5; done
