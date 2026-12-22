@@ -119,7 +119,7 @@ send() { while read -r p; do c=$(code -X POST -H "$J" -H "Authorization: Bearer 
 send; n=$(sql 'select count(*) from points'); expect "points stored" "$n" "$(wc -l < /tmp/track.jsonl)"
 send; expect "same points again are ignored" "$(sql 'select count(*) from points')" "$n"
 
-docker exec -u 1000 location-app bundle exec rails runner "
+rails_run "
   Point.find_each { |p| ReverseGeocodingJob.perform_now('Point', p.id) }
   VisitSuggestingJob.perform_now(user_id: User.first.id, start_at: '${day}T00:00:00Z', end_at: '${day}T23:59:59Z')"
 sleep 20
@@ -148,7 +148,7 @@ web -u test:test "https://$HOST/api/v1/imports?api_key=$api" | jq -r '.[]|[.name
 expect "imports with points" "$(sql 'select count(distinct import_id) from points where import_id is not null')" 3
 
 echo "── 8. Full export"
-docker exec -u 1000 location-app bundle exec rails runner "Users::ExportData.new(User.first).export; e = User.first.exports.last; puts \"export #{e.status} #{e.file.byte_size > 0}\"" | tee /tmp/export
+rails_run "Users::ExportData.new(User.first).export; e = User.first.exports.last; puts \"export #{e.status} #{e.file.byte_size > 0}\"" | tee /tmp/export
 grep -q "export completed true" /tmp/export && ok "full export written" || fail "export"
 
 echo "── 9. The map loads and contacts nothing but this host"
