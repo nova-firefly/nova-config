@@ -1,0 +1,104 @@
+# location-gateway: rendered at start from LOCATION_* variables (envsubst).
+# Explained in context/location.md.
+
+# Query strings can contain coordinates: log nothing below "crit", and no access log.
+access_log off;
+error_log /dev/stderr crit;
+server_tokens off;
+
+# Docker DNS, looked up per request, so an app restart needs no gateway restart.
+resolver 127.0.0.11 valid=10s ipv6=off;
+
+map $http_upgrade $connection_upgrade { default upgrade; '' ''; }
+
+# Regex, because plain strings in a map compare case-insensitively.
+map $http_authorization $ingest_ok {
+    default 0;
+    "~^Bearer ${LOCATION_INGEST_KEY}$" 1;
+}
+
+# ── Web page (Authelia is in front of this port) ─────────────────────────────
+server {
+    listen 8080;
+    client_max_body_size 2g;          # Timeline / GPX uploads
+    client_body_timeout 300s;
+
+    set $app   http://location-app:3000;
+    set $tiles http://location-tiles:8080;
+
+    # The browser refuses any connection to another site. This is what stops Dawarich's
+    # default public map server, fonts and widgets from being contacted.
+    set $csp "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; worker-src 'self' blob:; media-src 'self' blob:; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'";
+    add_header Content-Security-Policy $csp always;
+    add_header Referrer-Policy "no-referrer" always;
+    proxy_hide_header Content-Security-Policy-Report-Only;
+    proxy_hide_header Referrer-Policy;
+
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header X-Forwarded-For $http_x_forwarded_for;
+    proxy_set_header X-Forwarded-Proto https;
+    proxy_read_timeout 300s;
+    proxy_request_buffering off;
+
+    location / {
+        proxy_pass $app;
+    }
+
+    # Dawarich hardcodes its public tile server and font host in these files.
+    # Point them at the copies below. If upstream renames them, the policy above
+    # still blocks the request: the map goes blank instead of leaking.
+    location ~ ^/(maps_maplibre/styles/.*\.json|assets/.*\.js)$ {
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_set_header Accept-Encoding "";
+        proxy_pass $app;
+        sub_filter_types application/json application/javascript text/javascript;
+        sub_filter_once off;
+        sub_filter "https://tyles.dwri.xyz/planet/" "https://$host/basemap/";
+        sub_filter "https://protomaps.github.io/basemaps-assets/" "https://$host/basemap-assets/";
+    }
+
+    location ~ ^/basemap/(\d+/\d+/\d+)\.mvt$ {
+        proxy_pass $tiles/basemap/$1.mvt;
+    }
+
+    location /basemap-assets/ {
+        alias /maps/assets/;
+        add_header Content-Security-Policy $csp always;
+        add_header Cache-Control "public, max-age=604800";
+    }
+
+    # Database and job queue reachable, with no login. Used by Kuma and the healthcheck.
+    location = /healthz {
+        proxy_set_header Host ${LOCATION_HOST};
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass $app/api/v1/health/ready;
+    }
+}
+
+# ── Upload only (no Authelia in front of this port) ──────────────────────────
+server {
+    listen 8081;
+    client_max_body_size 4k;          # one OwnTracks point
+    client_body_timeout 10s;
+
+    set $app http://location-app:3000;
+
+    location / { return 404; }
+
+    # The sender holds LOCATION_INGEST_KEY, which can only add points. The Dawarich API key
+    # can read everything, so it stays here and is swapped in. Query strings are dropped.
+    location = /ingest/owntracks {
+        if ($request_method != POST) { return 405; }
+        if ($ingest_ok = 0) { return 401; }
+        proxy_http_version 1.1;
+        proxy_set_header Host ${LOCATION_HOST};
+        proxy_set_header Authorization "Bearer ${LOCATION_DAWARICH_API_KEY}";
+        proxy_set_header Cookie "";
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_pass $app/api/v1/owntracks/points;
+    }
+}

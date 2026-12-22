@@ -23,7 +23,7 @@
 #             A failing stack does not stop the run — the rest are still healed and
 #             the command exits 1 at the end, naming the failures.
 #
-# Stack names: infra, authelia, media, immich, home, backup, gaming, dev, tools, movienight, movienight-test, strava-hevy
+# Stack names: infra, authelia, media, immich, home, backup, gaming, dev, tools, movienight, movienight-test, strava-hevy, location (opt-in)
 # Omit stack name to apply to all stacks.
 #
 # Examples:
@@ -59,7 +59,7 @@ if [[ -n "${NOVA_CONFIG_PATH:-}" && "$(realpath "${NOVA_CONFIG_PATH}")" != "$(pw
   echo "         WUD and nova.sh will reference different compose paths. Fix .env." >&2
 fi
 
-ALL_STACKS=(infra dns authelia media immich home backup gaming dev tools movienight movienight-test strava-hevy)
+ALL_STACKS=(infra dns authelia media immich home backup gaming dev tools movienight movienight-test strava-hevy location)
 
 # Stacks excluded from reconcile — intentionally transient or CI-only stacks
 RECONCILE_SKIP_STACKS=(movienight-test)
@@ -250,6 +250,19 @@ run_compose() {
 
   local compose_args
   compose_args=$(get_compose_args "$stack") || return 1
+
+  # Opt-in stack: every service sits behind a compose profile that COMPOSE_PROFILES in
+  # .env has not enabled (e.g. location). `docker compose up` then exits 1 with "no
+  # service selected", which under set -e would stop every stack after it. A compose
+  # file that fails to parse is not skipped: it falls through and reports its error.
+  if [[ "$cmd" == "up" ]]; then
+    local active
+    # shellcheck disable=SC2086
+    if active=$(docker compose $compose_args config --services 2>/dev/null) && [[ -z "$active" ]]; then
+      echo "    [skip] $stack is opt-in and not enabled in COMPOSE_PROFILES"
+      return 0
+    fi
+  fi
 
   # shellcheck disable=SC2086
   docker compose $compose_args "$cmd" "$@"
