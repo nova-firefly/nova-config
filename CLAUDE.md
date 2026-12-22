@@ -8,7 +8,7 @@ Nova is a self-hosted Docker Compose infrastructure for a personal homelab. All 
 nova-config/
 ├── nova.sh                        # Master CLI: up/down/pull/update/logs/ps/config
 ├── .env / .env.example            # All secrets and shared settings (root only)
-├── <stack>/compose.yaml           # One dir per stack — 14 total. compose.yaml is canonical name.
+├── <stack>/compose.yaml           # One dir per stack — 15 total. compose.yaml is canonical name.
 ├── <stack>/.env -> ../.env        # Symlink so docker compose finds shared env from each stack dir
 ├── traefik/dynamic.yaml           # Routes for host-mode services (not Docker-discoverable)
 ├── homepage/                      # Dashboard config (settings/services/widgets YAML)
@@ -17,7 +17,7 @@ nova-config/
 ```
 
 Stack dirs (each contains `compose.yaml` + `.env` symlink):
-`infra`, `dns`, `authelia`, `media`, `immich`, `home`, `backup`, `gaming`, `dev`, `tools`, `movienight`, `movienight-test`, `strava-hevy`, `location` (opt-in, see `context/location.md`)
+`infra`, `dns`, `tailscale`, `authelia`, `media`, `immich`, `home`, `backup`, `gaming`, `dev`, `tools`, `movienight`, `movienight-test`, `strava-hevy`, `location` (opt-in, see `context/location.md`)
 
 See `context/stacks.md` for full stack/service inventory and ports.
 See `context/patterns.md` for conventions to follow when editing compose files.

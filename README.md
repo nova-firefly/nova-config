@@ -10,6 +10,7 @@ Docker Compose configuration for managing self-hosted services, split into indep
 | **Immich** | `immich/compose.yaml` | Immich Server, Machine Learning, Postgres, Redis |
 | **Home** | `home/compose.yaml` | Home Assistant, Z-Wave JS UI, Music Assistant, Matter |
 | **Infra** | `infra/compose.yaml` | Traefik, Authelia (separate stack), Arcane, WUD, DuckDNS, Homepage, Glances, Beszel (monitoring history + S.M.A.R.T.) |
+| **Tailscale** | `tailscale/compose.yaml` | Tailscale subnet router (remote LAN access, no port forward) |
 | **Authelia** | `authelia/compose.yaml` | Authelia + Redis (forward-auth for protected services) |
 | **Backup** | `backup/compose.yaml` | Backrest, Duplicati |
 | **Gaming** | `gaming/compose.yaml` | Minecraft server |

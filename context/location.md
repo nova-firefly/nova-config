@@ -59,7 +59,8 @@ do not work.
    `LOCATION_DAWARICH_API_KEY` empty for now. Save `LOCATION_BACKUP_PASSPHRASE` in a password
    manager: without it the backups cannot be opened.
 2. `location/setup.sh sizes` shows the download size and free disk and changes nothing.
-3. `location/setup.sh` builds the local map data. Run it in `tmux`; it is slow for a big region.
+3. `location/setup.sh` builds the local map data. Run it in `tmux`. Measured in CI for a 430 MB
+   extract: 1 hour, 13 GB of temporary disk, about 1.3 GB of RAM at peak, 1.3 GB kept.
 4. Add `location` to `COMPOSE_PROFILES`, then `./nova.sh up location`. The first start takes a
    few minutes while Dawarich loads its tables.
 5. Open `https://location.${NOVA_DOMAIN}/setup/new` straight away and create the only account.
