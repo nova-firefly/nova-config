@@ -6,21 +6,23 @@ nothing until `COMPOSE_PROFILES` in `.env` contains `location`.
 
 > **Claude sessions: do not open, query or print real location data.** That covers the
 > database, `/srv/location`, `location_backup`, the web page, the API and Dawarich's exports.
-> Test with made-up data in CI (`location/test/smoke.sh`).
+> The `search_visits` connector tool counts too: use it only when the user asks a question about
+> their own visits. Test with made-up data in CI (`location/test/smoke.sh`).
 
 ## How it fits together
 
 | Container | Job | Networks |
 |---|---|---|
-| `location-gateway` | nginx, the only way in. 8080 = web page, 8081 = upload path | `traefik_default`, edge |
+| `location-gateway` | nginx, the only way in. 8080 = web page, 8081 = upload path, 8082 = Claude connector | `traefik_default`, edge, `location_mcp` |
 | `location-app` | Dawarich (web + background jobs) | edge, db, geo |
 | `location-db` / `location-redis` | PostGIS / job queue | db |
 | `location-geocoder` | Photon: coordinates to place name + OpenStreetMap type | geo |
 | `location-tiles` | map tiles for the region | edge |
 | `location-backup` | daily encrypted dump | db |
 
-The edge, db and geo networks are all `internal: true`: no container that handles location
-data has a route to the internet.
+The edge, db, geo and `location_mcp` networks are all `internal: true`. Dawarich, its database
+and the geocoder have no route to the internet. Search results can still leave nova, if you turn
+on the Claude connector ("Asking Claude" below).
 
 **Why live data is a bind mount.** `LOCATION_DATA_PATH` (default `/srv/location`) is outside
 Docker's volume folder on purpose. `volume-sharer` serves every named volume over Samba and
@@ -43,9 +45,10 @@ label is only as good as the map. Fix wrong ones at openstreetmap.org, then refr
 | image pulls | Docker | Docker Hub | image names |
 | daily | WUD | Docker Hub | image names |
 | running | the stack's containers | **nothing** | |
+| only with the Claude connector on | the `mcp` stack, answering Claude | Anthropic | **your search results: place names, times and coordinates** |
 | running | your browser | **only `location.${NOVA_DOMAIN}`** | |
 
-Two locks enforce the last two rows: the internal networks, and a `Content-Security-Policy`
+Two locks enforce the rows for the running containers and your browser: the internal networks, and a `Content-Security-Policy`
 sent by the gateway that makes the browser refuse other sites. Dawarich's own defaults
 (`tyles.dwri.xyz` map tiles, `protomaps.github.io` fonts) are rewritten to local copies.
 Links you click yourself still open normally. Backups leave nova only through Backrest.
@@ -148,6 +151,63 @@ when an upload fails. Those sit in the `ha_config` volume, which Samba and the d
 read. This stack does not change that. To shrink it, exclude the phone's `device_tracker` from
 the recorder, or shorten `purge_keep_days`.
 
+## Asking Claude
+
+Optional and off by default. Claude can search your visits, for example "when was I last at a
+brewery?", through Dawarich's built-in MCP endpoint.
+
+> **This sends location data to Claude.** Every search result goes to Anthropic: the visit's name,
+> place, city and country, arrival and departure, and the **exact coordinates**. They stay in the
+> conversation under your Claude account's data settings. Claude can also run searches you didn't
+> spell out, up to 50 visits at a time. Leave `LOCATION_MCP_KEY` empty if you don't want that.
+
+```
+Claude -> Traefik -> pomerium -> mcp-token-proxy -> location-gateway:8082 -> Dawarich /api/v1/mcp
+          TLS,       sign-in,    adds               checks LOCATION_MCP_KEY,
+          rate       one tool    LOCATION_MCP_KEY   swaps in the Dawarich API key
+          limit
+```
+
+- **One tool:** `search_visits` matches text in visit, place, city, country and area names. Pomerium
+  refuses everything else, including `get_latest_location`, `get_timeline`, `get_travel_stats`,
+  `get_places_visited` and anything a later version adds. Claude still sees those names in the
+  tool list. You can switch them off in the connector's settings.
+- **Searching by type** works because the type is part of the name: search for `(Bar)`, `(Pub)`,
+  `(Brewery)` or `(Restaurant)`.
+- **Two keys:** the Dawarich API key opens everything, so it stays in `location-gateway`.
+  `LOCATION_MCP_KEY` only opens port 8082, which only leads to `/api/v1/mcp`. There it would
+  allow all five tools, so neither key appears in `docker inspect`.
+- **Logs:** Pomerium logs who called which tool and when, never the search or the result.
+  `location/mcp-quiet.rb` stops Dawarich from writing search text to its log when a call fails.
+
+### Turn it on
+
+The `mcp` stack must already work (`context/oura-mcp.md` "Setup"), and so must this one, including
+`LOCATION_DAWARICH_API_KEY`. On nova, from the nova-config directory:
+
+1. Create the key: `echo "LOCATION_MCP_KEY=$(openssl rand -hex 32)" >> .env`
+2. Recreate what changed, location stack first:
+   ```bash
+   ./nova.sh up location                          # new Dawarich log setting; also makes the network
+   ./nova.sh recreate location location-gateway   # loads the new nginx file
+   ./nova.sh recreate mcp mcp-token-proxy
+   ./nova.sh recreate mcp pomerium
+   ```
+3. Wait two minutes, then run `./mcp/verify-location-mcp.sh`. It never reads location data.
+4. Claude → Settings → Connectors → **Add custom connector**, with only the URL
+   `https://location-mcp.${NOVA_DOMAIN}/mcp`. Sign in at Authelia with 2FA. Do this **more than an
+   hour** after adding or reconnecting another connector (`context/mcp.md` "Known limits").
+5. In the connector's tool settings, turn off every tool except `search_visits`.
+
+### Turn it off
+
+Remove the connector in Claude, empty `LOCATION_MCP_KEY` in `.env`, then
+`./nova.sh recreate location location-gateway`. Port 8082 then refuses everyone. To cut off every
+connector at once, use the kill switch in `context/mcp.md`. Results already sent to Claude stay in
+those conversations until you delete them.
+
+To change the key, set a new value and recreate `location-gateway` and `mcp-token-proxy`.
+
 ## Avoiding duplicates
 
 Dawarich ignores a point only if user, time and position are all identical. Two trackers
@@ -247,7 +307,8 @@ Images are pinned and WUD only notifies. Dawarich releases often and migrates it
 start, so an older image may not run on a newer database.
 
 1. Read the release notes. Change the tag **and** digest in `location/compose.yaml` in a PR.
-   The smoke test must pass: it also covers `place-type.rb` and the map rewriting.
+   The smoke test must pass: it also covers `place-type.rb`, `mcp-quiet.rb`, the Claude connector
+   and the map rewriting.
 2. `docker exec location-backup bash /backup.sh now`
 3. Deploy with `./nova.sh up location`.
 
@@ -286,6 +347,9 @@ that the phone stopped sending: look at the map now and then.
 |---|---|
 | Upload returns 401 | wrong `LOCATION_INGEST_KEY`, or the gateway was not recreated after adding the API key |
 | Upload returns 403 | request did not come from a private address |
+| Claude is signed in but `search_visits` fails | `LOCATION_MCP_KEY` differs or is empty: recreate `location-gateway` and `mcp-token-proxy`. Or this stack is down |
+| Claude: "access denied" for a tool | intended for everything except `search_visits` |
+| `network location_mcp ... could not be found` | Compose was run directly before `nova.sh` made the network: `./nova.sh up location` |
 | Map is blank | `setup.sh` not finished, or outside `LOCATION_MAP_BBOX` and `LOCATION_EXTRA_AREAS` |
 | `location-geocoder` restarts | `setup.sh` not finished: no `photon.jar` or index |
 | Visits have no names | in a county not added yet (`location/setup.sh missing`), or the geocoder was down. Settings → Background jobs → "Start reverse geocoding" |

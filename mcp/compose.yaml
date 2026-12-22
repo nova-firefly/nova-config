@@ -1,11 +1,13 @@
-# MCP Stack - Claude connectors behind one sign-in: Pomerium, Oura MCP
+# MCP Stack - Claude connectors behind one sign-in: Pomerium, Oura MCP, Dawarich (location)
 # Usage: ./nova.sh up mcp   (or: docker compose -f mcp/compose.yaml up -d)
-# Requires .env file for: NOVA_DOMAIN, TZ, POMERIUM_*, OURA_*, COMPOSE_PROFILES
-# Runbooks: context/mcp.md (this stack, adding another MCP), context/oura-mcp.md (setup)
+# Requires .env file for: NOVA_DOMAIN, TZ, POMERIUM_*, OURA_*, LOCATION_MCP_KEY, COMPOSE_PROFILES
+# Runbooks: context/mcp.md (this stack, adding another MCP), context/oura-mcp.md (setup),
+#   context/location.md "Asking Claude" (Dawarich itself runs in the location stack)
 #
 #   Claude -> Traefik -> pomerium -> mcp-token-proxy -> oura-mcp -> Oura
-#              (TLS)    (Authelia     (adds the static
-#                        sign-in)      token)
+#              (TLS)    (Authelia     (adds each     \
+#                        sign-in)      token)         -> location-gateway -> Dawarich
+#                                                        (location stack)
 #
 # OPT-IN: every service has a profile, so nothing here exists for nova.sh (up, heal,
 # reconcile) until .env has COMPOSE_PROFILES=mcp. Variables use soft `:-` defaults on
@@ -22,6 +24,11 @@ networks:
   # attach anything else. No internet access.
   gateway:
     internal: true
+  # mcp-token-proxy <-> location-gateway (location stack). Created by nova.sh and external,
+  # so this stack starts without the location stack. No internet access.
+  location_mcp:
+    external: true
+    name: "location_mcp"
   # mcp-token-proxy <-> oura-mcp. Not internal: oura-mcp must reach Oura's API.
   oura: {}
 
@@ -82,8 +89,8 @@ services:
       traefik.enable: "true"
       # Traefik's default provider network is traefik_default, which this isn't on.
       traefik.docker.network: "traefik_mcp"
-      # NO authelia@file on either router: Claude calls from Anthropic's cloud, and
-      # Pomerium does the Authelia sign-in itself. Both routers list exact paths, so
+      # NO authelia@file on any router: Claude calls from Anthropic's cloud, and
+      # Pomerium does the Authelia sign-in itself. All routers list exact paths, so
       # everything else (/healthz, Pomerium's own pages) gets Traefik's 404.
       #
       # 1. The connector: the MCP endpoint plus the OAuth endpoints Claude needs.
@@ -92,6 +99,12 @@ services:
       traefik.http.routers.oura-mcp.tls: "true"
       traefik.http.routers.oura-mcp.middlewares: "mcp-ratelimit@file"
       traefik.http.routers.oura-mcp.service: "pomerium"
+      #    The same for Dawarich.
+      traefik.http.routers.location-mcp.rule: "Host(`location-mcp.${NOVA_DOMAIN}`) && (Path(`/mcp`) || Path(`/.well-known/oauth-authorization-server`) || Path(`/.well-known/oauth-protected-resource`) || Path(`/.well-known/oauth-protected-resource/mcp`) || Path(`/.pomerium/mcp/authorize`) || Path(`/.pomerium/mcp/token`) || Path(`/.pomerium/callback/`))"
+      traefik.http.routers.location-mcp.entrypoints: "websecure"
+      traefik.http.routers.location-mcp.tls: "true"
+      traefik.http.routers.location-mcp.middlewares: "mcp-ratelimit@file"
+      traefik.http.routers.location-mcp.service: "pomerium"
       # 2. The sign-in hop between Pomerium and Authelia, shared by every MCP.
       traefik.http.routers.mcp-auth.rule: "Host(`mcp-auth.${NOVA_DOMAIN}`) && (Path(`/.pomerium/sign_in`) || Path(`/oauth2/callback`))"
       traefik.http.routers.mcp-auth.entrypoints: "websecure"
@@ -108,6 +121,12 @@ services:
       kuma.oura-mcp-gate.http.max_redirects: "0"
       kuma.oura-mcp-gate.http.expiry_notification: "true"
       kuma.oura-mcp-gate.http.parent_name: "edge"
+      kuma.location-mcp-gate.http.name: "Location MCP (rejects requests without a sign-in)"
+      kuma.location-mcp-gate.http.url: "https://location-mcp.${NOVA_DOMAIN}/mcp"
+      kuma.location-mcp-gate.http.accepted_statuscodes: '["401"]'
+      kuma.location-mcp-gate.http.max_redirects: "0"
+      kuma.location-mcp-gate.http.expiry_notification: "true"
+      kuma.location-mcp-gate.http.parent_name: "edge"
       # Notify only: read the release notes and security advisories before bumping.
       wud.watch: "true"
       wud.tag.include: "^v\\d+\\.\\d+\\.\\d+$"
@@ -121,7 +140,7 @@ services:
       - "pomerium_data:/home/nonroot"
     # deliberately NO `ports:` — reachable only via Traefik
 
-  # Adds the static token oura-mcp demands. See Caddyfile for why.
+  # Adds the static token each MCP server demands. See Caddyfile for why.
   mcp-token-proxy:
     container_name: "mcp-token-proxy"
     profiles: ["mcp"]
@@ -130,13 +149,21 @@ services:
     environment:
       - "OURA_MCP_TOKEN=${OURA_MCP_TOKEN:-}"
       - "TZ=${TZ}"
+    # A file, not an environment variable: `docker inspect` shows those to claude-dev, which
+    # can also reach location-gateway, and this key opens the location history.
+    configs:
+      - source: "location_mcp_key"
+        target: "/run/location_mcp_key"
+        uid: "1000"
+        gid: "1000"
+        mode: 0400
     healthcheck:
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8001/healthz"]
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8000/healthz"]
       interval: 60s
       timeout: 5s
       retries: 3
       start_period: 10s
-    read_only: true
+    # `read_only: true` isn't possible: compose refuses inline configs with it.
     tmpfs:
       - "/tmp:size=16m,mode=1777,noexec,nosuid,nodev"
     cap_drop:
@@ -150,8 +177,11 @@ services:
       wud.tag.include: "^2\\.\\d+\\.\\d+-alpine$"
       wud.trigger.include: "discord.notify"
     networks:
-      - "gateway"
-      - "oura"
+      gateway:
+        # Resolves on this network only. Caddy listens on this address and no other.
+        aliases: ["mcp-token-proxy-gateway"]
+      oura: {}
+      location_mcp: {}
     restart: "unless-stopped"
     volumes:
       - "./Caddyfile:/etc/caddy/Caddyfile:ro"
@@ -209,6 +239,10 @@ services:
     restart: "no"
 
 configs:
+  # The Authorization header for location-gateway. Without a key in .env it answers 401.
+  location_mcp_key:
+    content: "Bearer ${LOCATION_MCP_KEY:-}"
+
   # Inline because Pomerium can't expand ${VAR} in its config file and this repo is
   # public. Compose fills the values in when it creates the container, so after a change
   # here or in .env: ./nova.sh recreate mcp pomerium
@@ -291,6 +325,27 @@ configs:
                         - "get_stress"
                         - "get_tags"
                         - "get_workouts"
+
+        - name: "location"
+          from: "https://location-mcp.${NOVA_DOMAIN}"
+          to: "http://mcp-token-proxy:8002"
+          path: "/mcp"
+          mcp:
+            server:
+              path: "/mcp"
+              max_request_bytes: 65536
+          policy:
+            - allow:
+                and:
+                  - claim/groups: "admins"
+            # One tool only. Dawarich also offers get_latest_location, get_timeline,
+            # get_travel_stats and get_places_visited: keep them blocked. Anything a later
+            # version adds is blocked too.
+            - deny:
+                and:
+                  - mcp_tool:
+                      not_in:
+                        - "search_visits"
 
 volumes:
 

@@ -16,6 +16,10 @@ map $http_authorization $ingest_ok {
     default 0;
     "~^Bearer ${LOCATION_INGEST_KEY}$" 1;
 }
+map $http_authorization $mcp_ok {
+    default 0;
+    "~^Bearer ${LOCATION_MCP_KEY}$" 1;
+}
 
 # ── Web page (Authelia is in front of this port) ─────────────────────────────
 server {
@@ -101,5 +105,35 @@ server {
         proxy_set_header Cookie "";
         proxy_set_header X-Forwarded-Proto https;
         proxy_pass $app/api/v1/owntracks/points;
+    }
+}
+
+# ── Claude connector: /mcp only (context/location.md "Asking Claude") ────────
+# Every container on traefik_default can reach this port, so every request needs
+# LOCATION_MCP_KEY, whatever the path. mcp-token-proxy adds it. Which tools Claude may use
+# is decided earlier, by Pomerium: this port would pass all of them.
+server {
+    listen 8082;
+    client_max_body_size 64k;
+    client_body_buffer_size 64k;
+    client_body_timeout 10s;
+
+    set $app http://location-app:3000;
+
+    if ($mcp_ok = 0) { return 401; }
+
+    location / { return 404; }
+
+    # The MCP key stops here and the Dawarich API key is swapped in. The target is fixed and
+    # query strings are dropped, so no other Dawarich path can be reached.
+    location = /mcp {
+        if ($request_method != POST) { return 405; }
+        proxy_http_version 1.1;
+        proxy_set_header Host ${LOCATION_HOST};
+        proxy_set_header Authorization "Bearer ${LOCATION_DAWARICH_API_KEY}";
+        proxy_set_header Cookie "";
+        proxy_set_header X-Forwarded-Proto https;
+        proxy_hide_header Set-Cookie;
+        proxy_pass $app/api/v1/mcp;
     }
 }

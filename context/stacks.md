@@ -434,6 +434,8 @@ detached on the host, since it kills the calling session.
 
 **External volumes:** `backrest_backrest_cache`, `backrest_backrest_config`, `backrest_backrest_data`
 
+No host port (UI only via Traefik + Authelia). Writable restore target: `${BACKREST_RESTORE_PATH}` → `/restore`. SFTP key/config: `${NOVA_USER_HOME}/.backrest-ssh` → `/root/.ssh`. Repos/plans/hooks are code in `backup/backrest/config.json` (external config mode); setup in `context/backups.md`.
+
 ---
 
 ## gaming stack (`gaming/compose.yaml`)
@@ -541,12 +543,12 @@ Same machine, so the device entry and route approval are kept.
 
 ## mcp stack (`mcp/compose.yaml`)
 
-**Purpose:** Remote Claude connectors (MCP servers) behind one Authelia sign-in. **Opt-in:** the stack has no services unless `.env` has `COMPOSE_PROFILES=mcp`. Runbooks: `context/mcp.md`, `context/oura-mcp.md`. Check with `./mcp/verify-oura-mcp.sh`.
+**Purpose:** Remote Claude connectors (MCP servers) behind one Authelia sign-in. **Opt-in:** the stack has no services unless `.env` has `COMPOSE_PROFILES=mcp`. Runbooks: `context/mcp.md`, `context/oura-mcp.md`. Dawarich, the second connector, runs in the `location` stack. Check with `./mcp/verify-oura-mcp.sh` and `./mcp/verify-location-mcp.sh`.
 
 | Service | Image | Port(s) | URL | Notes |
 |---------|-------|---------|-----|-------|
-| pomerium | pomerium/pomerium (tag + digest) | 8080 (no host port) | oura-mcp.NOVA_DOMAIN/mcp, mcp-auth.NOVA_DOMAIN | OAuth gateway for Claude; signs in through Authelia (OIDC, 2FA, group `admins`). **Public, no `authelia@file`**; exact paths only, `mcp-ratelimit@file` |
-| mcp-token-proxy | caddy (tag + digest) | 8001 (no host port) | — | Adds each server's static token. Does no checks itself, so only `pomerium` may share its `gateway` network |
+| pomerium | pomerium/pomerium (tag + digest) | 8080 (no host port) | oura-mcp.NOVA_DOMAIN/mcp, location-mcp.NOVA_DOMAIN/mcp, mcp-auth.NOVA_DOMAIN | OAuth gateway for Claude; signs in through Authelia (OIDC, 2FA, group `admins`). **Public, no `authelia@file`**; exact paths only, `mcp-ratelimit@file` |
+| mcp-token-proxy | caddy (tag + digest) | 8001 Oura, 8002 Dawarich (no host port) | — | Adds each server's static token. Does no checks itself, so its ports listen on the `gateway` network only, shared with nothing but `pomerium` |
 | oura-mcp | ghcr.io/halmsascha/oura-mcp (pinned by digest) | 8000 (no host port) | — | Read-only Oura Ring data. `oura-mcp-auth` is its one-time sign-in helper, never started by `nova.sh` |
 
 **Compose-managed volumes:** `oura_mcp_data` (Oura login tokens) and `pomerium_data` (sessions). **Never back up or restore either**; sign in again instead.
@@ -561,7 +563,7 @@ Runbook, including privacy rules for Claude sessions: `context/location.md`.
 
 | Service | Image | Port | URL | Notes |
 |---------|-------|------|-----|-------|
-| location-gateway | nginxinc/nginx-unprivileged | 8080, 8081 | location.NOVA_DOMAIN | Only container on `traefik_default`. 8080 = web page behind Authelia; 8081 = `POST /ingest/owntracks` only, private source addresses, own key, 60/min |
+| location-gateway | nginxinc/nginx-unprivileged | 8080, 8081, 8082 | location.NOVA_DOMAIN | Only container on `traefik_default`. 8080 = web page behind Authelia; 8081 = `POST /ingest/owntracks` only, private source addresses, own key, 60/min; 8082 = `/mcp` only for the Claude connector, own key, no Traefik route |
 | location-app | freikin/dawarich | 3000 (internal) | — | Dawarich, web + jobs |
 | location-db | postgis/postgis | 5432 (internal) | — | Internal network only |
 | location-redis | redis | 6379 (internal) | — | Job queue |
@@ -576,7 +578,7 @@ Runbook, including privacy rules for Claude sessions: `context/location.md`.
 folder on purpose. **External volume:** `location_backup` (encrypted files only).
 
 **Networks:** `location_edge`, `location_db`, `location_geo`, `location_build`, `location_restore`
-(all `internal: true`), and `location_fetch` (internet, setup jobs only).
+(all `internal: true`), `location_fetch` (internet, setup jobs only), and the shared `location_mcp`.
 
 **Required env:** `COMPOSE_PROFILES`, `LOCATION_*` (see `.env.example`).
 
@@ -591,6 +593,7 @@ folder on purpose. **External volume:** `location_backup` (encrypted files only)
 - `wud_default` — WUD and watched services
 - `media` — internal network for *arr suite + gluetun
 - `internal_webhook` — `internal: true` network shared between `internal-webhook` (media stack) and authorised caller containers (currently `movienight-backend`); no internet egress; created by `nova.sh up` if missing
+- `location_mcp` — `internal: true`, only `mcp-token-proxy` (mcp) and `location-gateway` (location), so either stack starts without the other; created by `nova.sh` if missing
 - `traefik_mcp` — only `traefik` and `pomerium`, so no other container can reach the MCP gateway; created by `nova.sh` if missing
 
 ### Homepage Dashboard Groups

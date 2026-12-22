@@ -1,7 +1,8 @@
 name: Location stack smoke test
 
 # Runs the whole location stack with made-up data on a throwaway GitHub machine: setup,
-# isolation, upload key, visit detection, imports, export, map privacy, backup + restore.
+# isolation, upload key, visit detection, the Claude connector (with the mcp stack), imports,
+# export, map privacy, backup + restore.
 # Uses no secrets and never touches nova. Run it before merging any image or version bump.
 
 on:
@@ -9,6 +10,7 @@ on:
   pull_request:
     paths:
       - "location/**"
+      - "mcp/**"
       - ".github/workflows/location-smoke.yml"
 
 permissions:
@@ -23,7 +25,7 @@ jobs:
         with:
           persist-credentials: false
       - run: npm install --no-save --ignore-scripts playwright-core@1.56.0
-      - run: shellcheck -S warning location/*.sh location/test/*.sh
+      - run: shellcheck -S warning location/*.sh location/test/*.sh mcp/*.sh
       # Geofabrik refuses some GitHub machines, so keep one copy of the two small demo extracts.
       - uses: actions/cache/restore@v4
         id: osm
