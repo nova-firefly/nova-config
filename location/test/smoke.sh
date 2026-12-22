@@ -1,0 +1,183 @@
+#!/usr/bin/env bash
+# End-to-end test of the location stack with made-up data, for a THROWAWAY machine only
+# (GitHub Actions, see .github/workflows/location-smoke.yml). It writes a test .env and
+# creates containers, so it refuses to run anywhere else.
+set -euo pipefail
+[[ "${GITHUB_ACTIONS:-}" == "true" && "${RUNNER_ENVIRONMENT:-}" == "github-hosted" ]] || { echo "CI only"; exit 1; }
+cd "$(dirname "$0")/../.."
+[[ ! -e .env ]] || { echo ".env exists, refusing"; exit 1; }
+
+HOST=location.nova.test
+ok()   { echo "PASS  $*"; }
+fail() { echo "FAIL  $*"; exit 1; }
+expect() { [[ "$2" == "$3" ]] && ok "$1 ($2)" || fail "$1: got '$2', wanted '$3'"; }
+web()  { curl -sk --resolve "$HOST:443:$PROXY_IP" "$@"; }
+code() { web -o /dev/null -w '%{http_code}' "$@"; }
+sql()  { docker exec location-db psql -U location -d location -Atc "$1"; }
+on_exit() { rc=$?; [[ $rc -eq 0 ]] || { docker ps -a; for c in location-app location-gateway location-geocoder location-tiles location-backup location-db; do echo "── $c"; docker logs --tail 40 "$c" 2>&1 || true; done; }; exit $rc; }
+trap on_exit EXIT
+
+echo "── 1. Merged but not configured: nova.sh must skip the stack and succeed"
+cp .env.example .env
+sed -i -E 's/^(NOVA_DOMAIN)=.*/\1=nova.test/; s/^NTFY_TOPIC=.*/NTFY_TOPIC=/; s/^NOVA_CONFIG_PATH=.*//' .env
+./nova.sh up location | tee /tmp/out; grep -q "location: no active services" /tmp/out && ok "skipped without .env values" || fail "not skipped"
+[[ -z "$(docker ps -aq -f name=location-)" ]] && ok "no containers created"
+
+echo "── 2. Setup with the demo region"
+sudo mkdir -p /srv/location
+key=$(openssl rand -hex 32)
+{ echo "COMPOSE_PROFILES=location"; echo "PUID=1000"; echo "PGID=1000"; echo "TZ=UTC"
+  echo "LOCATION_DB_PASSWORD=$(openssl rand -hex 32)"; echo "LOCATION_SECRET_KEY_BASE=$(openssl rand -hex 64)"
+  echo "LOCATION_INGEST_KEY=$key"; echo "LOCATION_BACKUP_PASSPHRASE=$(openssl rand -hex 32)"; } >> .env
+if [[ -s /tmp/osm/region.osm.pbf ]]; then   # cached by the workflow, served from this machine
+  (cd /tmp/osm && md5sum region.osm.pbf > region.osm.pbf.md5 && exec python3 -m http.server 8088 >/dev/null 2>&1) &
+  sleep 1; echo "LOCATION_OSM_PBF_URL=http://172.17.0.1:8088/region.osm.pbf" >> .env
+fi
+location/setup.sh
+
+echo "── 3. Start behind Traefik, with a password prompt standing in for Authelia"
+mkdir -p /tmp/traefik
+cat > /tmp/traefik/dyn.yaml <<YAML
+http:
+  middlewares:
+    authelia:
+      basicAuth:
+        removeHeader: true
+        users: ['test:$(openssl passwd -apr1 test)']
+YAML
+docker run -d --name traefik --network traefik_default \
+  -v /var/run/docker.sock:/var/run/docker.sock:ro -v /tmp/traefik:/dyn:ro traefik:v3.6 \
+  --providers.docker.exposedByDefault=false --providers.docker.network=traefik_default \
+  --providers.file.directory=/dyn --entrypoints.websecure.address=:443 >/dev/null
+# Straight to the container: port 443 on the CI machine may be taken.
+PROXY_IP=$(docker inspect -f '{{.NetworkSettings.Networks.traefik_default.IPAddress}}' traefik); export PROXY_IP
+./nova.sh up location
+wait_healthy() { # the app plus the five others that have a healthcheck
+  for _ in $(seq 90); do
+    [[ $(docker ps -q --filter name=location- --filter health=healthy | wc -l) -eq 6 ]] && { ok "all containers healthy"; return; }; sleep 5
+  done; fail "not healthy: $(docker ps -a --filter name=location- --format '{{.Names}} {{.Status}}')"
+}
+wait_healthy
+
+echo "── 4. Least privilege and isolation"
+expect "app process user" "$(docker exec location-app stat -c %u /proc/1)" 1000
+expect "app effective capabilities" "$(docker exec location-app awk '/CapEff/{print $2}' /proc/1/status)" 0000000000000000
+[[ -z "$(docker ps --filter name=location- --format '{{.Ports}}' | grep -- '->' || true)" ]] && ok "no host ports" || fail "host port published"
+docker exec location-app wget -q -T 5 -t 1 -O /dev/null https://github.com && fail "app reached the internet" || ok "app has no internet"
+docker exec location-geocoder wget -q -T 5 -O /dev/null https://github.com && fail "geocoder reached the internet" || ok "geocoder has no internet"
+for net in location_db location_edge location_geo; do expect "$net internal" "$(docker network inspect "location_$net" -f '{{.Internal}}')" true; done
+docker run --rm --network traefik_default alpine:3 nc -zw3 location-db 5432 2>/dev/null && fail "database reachable from traefik_default" || ok "database unreachable from traefik_default"
+
+echo "── 5. First login page, then the upload key"
+expect "web page needs a login" "$(code "https://$HOST/")" 401
+node location/test/browser.mjs setup
+expect "one user exists" "$(sql 'select count(*) from users')" 1
+api=$(sql 'select api_key from users limit 1'); echo "::add-mask::$api"
+echo "LOCATION_DAWARICH_API_KEY=$api" >> .env
+sed -i '0,/^LOCATION_DAWARICH_API_KEY=$/{//d}' .env
+./nova.sh recreate location location-gateway; wait_healthy; sleep 3
+rails_run() { # the app key is a secret file, so `docker exec` has to load it itself
+  # shellcheck disable=SC2016  # expanded inside the container
+  docker exec -u 1000 location-app sh -c 'export SECRET_KEY_BASE="$(cat /run/secrets/location_secret_key_base)"; exec bundle exec rails runner "$1"' sh "$1"
+}
+value() { sed -n "s/^$1=//p" .env | tail -1; }
+docker ps -aq --filter name=location- | xargs docker inspect > /tmp/inspect.json
+grep -qE "$api|$(value LOCATION_SECRET_KEY_BASE)|$(value LOCATION_BACKUP_PASSPHRASE)" /tmp/inspect.json &&
+  fail "docker inspect shows a key that opens the history" || ok "docker inspect shows no key that opens the history"
+
+U="https://$HOST/ingest/owntracks"; J='Content-Type: application/json'
+expect "upload without key"        "$(code -X POST -H "$J" -d '{}' "$U")" 401
+expect "upload with wrong key"     "$(code -X POST -H "$J" -H 'Authorization: Bearer nope' -d '{}' "$U")" 401
+expect "upload with empty key"     "$(code -X POST -H "$J" -H 'Authorization: Bearer ' -d '{}' "$U")" 401
+expect "GET on upload path"        "$(code -H "Authorization: Bearer $key" "$U")" 401
+expect "upload key cannot read"    "$(code -H "Authorization: Bearer $key" "https://$HOST/api/v1/visits")" 401
+expect "oversized upload"          "$(code -X POST -H "$J" -H "Authorization: Bearer $key" -d "$(printf '%05000d' 0)" "$U")" 413
+
+echo "── 6. A made-up evening: a bar, then a restaurant"
+# Nearest named venue of a type that is at least `min` metres from "lon lat". Closer than the
+# visit radius (100 m by default), Dawarich merges two venues into one visit.
+near() { # type min "lon lat"
+  docker exec location-app wget -qO- "http://location-geocoder:2322/reverse?lon=7.4246&lat=43.7357&radius=5&limit=50&osm_tag=amenity:$1" |
+    jq -r --argjson min "$2" --argjson x "${3% *}" --argjson y "${3#* }" '
+      [.features[]|select(.properties.name)
+       |select(((((.geometry.coordinates[0]-$x)*80400)|.*.)+(((.geometry.coordinates[1]-$y)*111200)|.*.)|sqrt)>=$min)][0]
+      |[(.geometry.coordinates|map(tostring)|join(" ")),.properties.name]|@tsv'
+}
+IFS=$'\t' read -r bar_at bar_name < <(near bar 0 "7.4246 43.7357")
+IFS=$'\t' read -r food_at food_name < <(near restaurant 400 "$bar_at")
+echo "bar: $bar_name / restaurant: $food_name"
+day=$(date -u -d yesterday +%F)
+point() { # "lon lat" time
+  local lon=${1% *} lat=${1#* }
+  jq -cn --argjson lat "$lat" --argjson lon "$lon" --argjson tst "$(date -u -d "$day $2" +%s)" \
+    '{_type:"location",tid:"ha",lat:$lat,lon:$lon,acc:12,tst:$tst}'
+}
+{ for m in 00 03 06; do point "7.4130 43.7300" "18:$m"; done
+  for m in 15 20 25 30 35 40 45 50 55; do point "$bar_at" "18:$m"; done
+  for m in 00 05 10; do point "$bar_at" "19:$m"; done
+  for m in 16 18; do point "7.4180 43.7320" "19:$m"; done
+  for m in 25 30 35 40 45 50 55; do point "$food_at" "19:$m"; done
+  for m in 00 05 10 15; do point "$food_at" "20:$m"; done
+  for m in 25 28 31; do point "7.4130 43.7300" "20:$m"; done; } > /tmp/track.jsonl
+send() { while read -r p; do c=$(code -X POST -H "$J" -H "Authorization: Bearer $key" -d "$p" "$U"); [[ $c == 200 ]] || fail "upload returned $c"; sleep 1; done < /tmp/track.jsonl; }
+send; n=$(sql 'select count(*) from points'); expect "points stored" "$n" "$(wc -l < /tmp/track.jsonl)"
+send; expect "same points again are ignored" "$(sql 'select count(*) from points')" "$n"
+
+rails_run "
+  Point.find_each { |p| ReverseGeocodingJob.perform_now('Point', p.id) }
+  VisitSuggestingJob.perform_now(user_id: User.first.id, start_at: '${day}T00:00:00Z', end_at: '${day}T23:59:59Z')"
+sleep 20
+web -u test:test "https://$HOST/api/v1/visits?api_key=$api&start_at=${day}T00:00:00Z&end_at=${day}T23:59:59Z" > /tmp/visits.json
+jq -r '.[]|[.started_at,.ended_at,.name,.place.name,.status]|@tsv' /tmp/visits.json
+jq -e --arg n "$bar_name"  'any(.[]; (.place.name//"")==($n+" (Bar)"))' /tmp/visits.json >/dev/null && ok "bar visit has name and type" || fail "bar visit missing"
+jq -e --arg n "$food_name" 'any(.[]; (.place.name//"")==($n+" (Restaurant)"))' /tmp/visits.json >/dev/null && ok "restaurant visit has name and type" || fail "restaurant visit missing"
+sql "select p.name, p.geodata->'properties'->>'osm_key', p.geodata->'properties'->>'osm_value' from visits v join places p on p.id=v.place_id"
+
+echo "── 7. Imports: Google Timeline (Android), GPX, GeoJSON"
+cat > /tmp/Timeline.json <<JSON
+{"semanticSegments":[
+ {"startTime":"2025-03-01T09:00:00.000Z","endTime":"2025-03-01T11:00:00.000Z","timelinePath":[{"point":"43.7384°, 7.4246°","time":"2025-03-01T09:10:00.000Z"},{"point":"43.7390°, 7.4250°","time":"2025-03-01T09:20:00.000Z"}]},
+ {"startTime":"2025-03-01T11:00:00.000Z","endTime":"2025-03-01T12:00:00.000Z","visit":{"hierarchyLevel":0,"probability":0.9,"topCandidate":{"placeId":"made-up","semanticType":"UNKNOWN","probability":0.9,"placeLocation":{"latLng":"43.7396°, 7.4270°"}}}}],
+ "rawSignals":[],"userLocationProfile":{}}
+JSON
+cat > /tmp/walk.gpx <<'GPX'
+<?xml version="1.0"?><gpx version="1.1" creator="test" xmlns="http://www.topografix.com/GPX/1/1"><trk><name>made up</name><trkseg>
+<trkpt lat="43.7340" lon="7.4200"><time>2025-03-02T09:00:00Z</time></trkpt><trkpt lat="43.7345" lon="7.4205"><time>2025-03-02T09:01:00Z</time></trkpt><trkpt lat="43.7350" lon="7.4210"><time>2025-03-02T09:02:00Z</time></trkpt></trkseg></trk></gpx>
+GPX
+echo '{"type":"FeatureCollection","features":[{"type":"Feature","geometry":{"type":"Point","coordinates":[7.4215,43.7355]},"properties":{"timestamp":1741000000}},{"type":"Feature","geometry":{"type":"Point","coordinates":[7.4216,43.7356]},"properties":{"timestamp":1741000060}}]}' > /tmp/points.geojson
+for f in Timeline.json walk.gpx points.geojson; do expect "import $f accepted" "$(code -u test:test -F "file=@/tmp/$f" "https://$HOST/api/v1/imports?api_key=$api")" 201; done
+for _ in $(seq 30); do [[ "$(sql 'select count(*) from imports where processed=0 or processed is null')" == 0 ]] && break; sleep 3; done
+sleep 10
+web -u test:test "https://$HOST/api/v1/imports?api_key=$api" | jq -r '.[]|[.name,.source,.status,.points_count,.error_message]|@tsv' | tee /tmp/imports.tsv
+expect "imports with points" "$(sql 'select count(distinct import_id) from points where import_id is not null')" 3
+
+echo "── 8. Full export"
+rails_run "Users::ExportData.new(User.first).export; e = User.first.exports.last; puts \"export #{e.status} #{e.file.byte_size > 0}\"" | tee /tmp/export
+grep -q "export completed true" /tmp/export && ok "full export written" || fail "export"
+
+echo "── 9. The map loads and contacts nothing but this host"
+node location/test/browser.mjs map "$day"
+
+echo "── 10. Encrypted backup and restore test"
+docker exec location-backup bash /backup.sh now
+docker exec location-backup sh -c 'head -c 8 $(ls /backup/*.db.enc | tail -1)' | grep -q Salted && ok "dump is encrypted" || fail "dump not encrypted"
+location/restore-test.sh | tee /tmp/restore; grep -q "RESTORE TEST PASSED" /tmp/restore && ok "restore test" || fail "restore test"
+
+echo "── 11. Real restore: lose the points, then bring them back"
+before=$(sql 'select count(*) from points')
+docker stop location-app >/dev/null; sql 'delete from points' >/dev/null
+docker exec location-backup bash /backup.sh restore-live
+docker start location-app >/dev/null; wait_healthy
+expect "points after restore" "$(sql 'select count(*) from points')" "$before"
+expect "visits readable after restore" "$(code -u test:test "https://$HOST/api/v1/visits?api_key=$api&start_at=${day}T00:00:00Z&end_at=${day}T23:59:59Z")" 200
+docker exec location-backup bash /backup.sh decrypt-files | tar -tf - | grep -q . && ok "uploads can be decrypted" || fail "uploads archive"
+
+echo "── 12. Rate limit"
+for _ in $(seq 80); do code -X POST -H "$J" -d '{}' "$U"; echo; done | sort | uniq -c | tee /tmp/rate; grep -q 429 /tmp/rate && ok "rate limit applies" || fail "no rate limit"
+
+echo "── 13. No coordinates in container logs"
+for c in location-app location-gateway location-geocoder location-tiles traefik; do docker logs "$c" 2>&1 | grep -E '43\.7[0-9]{2}|[?&]lat=' | head -3 | sed "s/^/$c: /" || true; done | tee /tmp/leak
+[[ ! -s /tmp/leak ]] && ok "logs are clean" || fail "coordinates in logs"
+
+docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'; sudo sh -c 'du -sh /srv/location/*' ; docker images --format '{{.Size}}\t{{.Repository}}' | sort -u
+echo "ALL TESTS PASSED"

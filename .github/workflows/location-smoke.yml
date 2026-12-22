@@ -1,0 +1,50 @@
+name: Location stack smoke test
+
+# Runs the whole location stack with made-up data on a throwaway GitHub machine: setup,
+# isolation, upload key, visit detection, imports, export, map privacy, backup + restore.
+# Uses no secrets and never touches nova. Run it before merging any image or version bump.
+
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "location/**"
+      - ".github/workflows/location-smoke.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: npm install --no-save --ignore-scripts playwright-core@1.56.0
+      - run: shellcheck -S warning location/*.sh location/test/*.sh
+      # Geofabrik refuses some GitHub machines, so keep one copy of the 1 MB demo extract.
+      - uses: actions/cache/restore@v4
+        id: osm
+        with:
+          path: /tmp/osm
+          key: demo-extract-1
+      - if: steps.osm.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p /tmp/osm
+          curl -fsSL --retry 5 --retry-all-errors --retry-delay 10 -o /tmp/osm/region.osm.pbf \
+            https://download.geofabrik.de/europe/monaco-latest.osm.pbf
+      - if: steps.osm.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/osm
+          key: demo-extract-1
+      - run: location/test/smoke.sh
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: map-screenshot
+          path: /tmp/map.png
+          if-no-files-found: ignore
+          retention-days: 7

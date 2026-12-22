@@ -58,7 +58,7 @@ inside Docker with the real certificate, without depending on LAN DNS.
 - **A merge alone changes nothing on the host.** The live tree changes on `git pull`. After that,
   `nova-reconcile` (15 min) and `nova-heal` (3 h) only start services that are *missing*.
 
-`COMPOSE_PROFILES` is read by every stack. No other stack uses profiles today.
+`COMPOSE_PROFILES` is read by every stack. The `location` stack uses one too: `COMPOSE_PROFILES=mcp,location`.
 
 ## Secrets
 

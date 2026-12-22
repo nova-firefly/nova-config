@@ -248,6 +248,12 @@ appear under `/mnt/volumes`.
 
 Precedent: `/srv/downloads` for qBittorrent (see `context/stacks.md` storage topology).
 
+### Private data: keep it out of named volumes
+
+Every named volume is served over Samba by `volume-sharer` and mounted in the dev containers at
+`/mnt/volumes`. Data that neither should see is bind-mounted from a folder under `/srv` instead,
+with an encrypted copy in a named volume for Backrest. Precedent: `location`.
+
 ## Network Patterns
 
 ### Standard internet-facing service
@@ -324,7 +330,21 @@ A new service that needs secrets not yet in the host's `.env` gets
 `COMPOSE_PROFILES=<name>` in `.env`. Don't use `${VAR:?}` for it: compose checks that guard
 even for inactive profiles, so one missing value breaks every command on the stack, and
 heal/reconcile skip the stack silently. A stack may be entirely opt-in: `nova.sh`
-skips it while it has no active services. Example: the `mcp` stack.
+skips it while it has no active services. Examples: `mcp`, `location`. All
+stacks share one comma-separated line: `COMPOSE_PROFILES=mcp,location`.
+
+### Secrets that `docker inspect` must not show
+
+Container environments are readable through `docker inspect` from the dev containers. For a key
+that must stay out of there, use a compose secret fed from `.env` and read the file in the
+container. Limits: it does not work with `read_only: true`, and a changed value needs
+`./nova.sh recreate <stack> <service>`. Precedent: `location`.
+
+```yaml
+secrets:
+  my_key:
+    environment: "MY_KEY"   # appears in the container as /run/secrets/my_key
+```
 
 ## Healthcheck Patterns
 
@@ -355,10 +375,14 @@ skips it while it has no active services. Example: the `mcp` stack.
 
 ## Adding a New Stack
 
-1. Create `docker-compose.<name>.yaml` with the header comment block
-2. Add `<name>` to `ALL_STACKS` array in `nova.sh` line 27
+1. Create `<name>/compose.yaml` with the header comment block, and `<name>/.env` as a symlink to `../.env` (`git add -f`)
+2. Add `<name>` to the `ALL_STACKS` array in `nova.sh`
 3. Add env vars to `.env.example` with `# Stack: name` annotation
 4. Update `context/stacks.md`
+
+If the stack needs `.env` values before it can start, make it opt-in: see "Opt-in services
+(compose profiles)" above. Reconcile runs `up` on every stack within 15 minutes of a merge
+reaching the host.
 
 ## On-Demand Container Spin-Up (Sablier)
 
