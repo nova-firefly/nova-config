@@ -500,11 +500,11 @@ docker volume create minecraft_paper_data
 
 | Service | Image | Port | URL | Notes |
 |---------|-------|------|-----|-------|
-| tailscale | tailscale/tailscale:stable | — (host network; healthz on `127.0.0.1:9002`) | — (admin: login.tailscale.com) | Kernel-mode tailscaled, `TS_ROUTES=192.168.0.0/24`, `TS_ACCEPT_DNS=false` |
+| tailscale | tailscale/tailscale:stable | — (host network; healthz on `127.0.0.1:9002`) | — (admin: login.tailscale.com) | Kernel-mode tailscaled, `TS_ROUTES=192.168.0.0/24`, `TS_ACCEPT_DNS=false`, `TS_DEBUG_FIREWALL_MODE=nftables` |
 
 **No router port forward.** Tailscale traverses NAT itself and falls back to DERP relays; nothing on nova is exposed to the internet.
 
-**Networking:** `network_mode: host` + `/dev/net/tun`, `cap_drop: ALL` with only `NET_ADMIN`/`NET_RAW` added. Relies on Docker's host-wide `net.ipv4.ip_forward=1`; Tailscale adds its own `ts-forward` chain ahead of Docker's FORWARD DROP. Subnet traffic is SNATed to nova's LAN IP, so the router needs no static route.
+**Networking:** `network_mode: host` + `/dev/net/tun`, `cap_drop: ALL` with only `NET_ADMIN`/`NET_RAW` added. Relies on Docker's host-wide `net.ipv4.ip_forward=1`. **Firewall mode must be nftables:** the image defaults to iptables-legacy, but Docker on nova writes its FORWARD DROP via iptables-nft, so in legacy mode Tailscale's accept rules sit in a separate ruleset and forwarded traffic is still dropped (symptom: nova answers over the tailnet, nothing else on the LAN does; `docker logs tailscale` shows `iptables ... (legacy)`). In nftables mode Tailscale jumps to `ts-forward` from the top of Docker's own `filter` FORWARD chain. Subnet traffic is SNATed to nova's LAN IP, so the router needs no static route.
 
 **External volumes:** `tailscale_state` (machine + node keys). Losing it means re-authenticating and a new device entry in the admin console.
 
