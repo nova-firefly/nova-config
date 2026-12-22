@@ -19,7 +19,7 @@ sizes() {
   : "${LOCATION_OSM_PBF_URL:?set LOCATION_OSM_PBF_URL in .env}"
   : "${LOCATION_MAP_BBOX:?set LOCATION_MAP_BBOX in .env}"
   local bytes
-  bytes=$(curl -fsSIL "$LOCATION_OSM_PBF_URL" | tr -d '\r' | awk 'tolower($1)=="content-length:"{n=$2} END{print n+0}')
+  bytes=$(curl -fsSIL --retry 5 --retry-all-errors "$LOCATION_OSM_PBF_URL" | tr -d '\r' | awk 'tolower($1)=="content-length:"{n=$2} END{print n+0}')
   echo "OSM extract download:        $((bytes / 1000000)) MB"
   echo "Temporary build space, est.: $((bytes * 15 / 1000000000 + 2)) GB (Docker's disk, freed afterwards)"
   df -h --output=target,avail / | sed 's/^/  /'
@@ -49,7 +49,7 @@ run location-fetch photon
 run location-fetch assets
 
 step "Map tiles for the region"
-build=$(curl -fsS https://build-metadata.protomaps.dev/builds.json | grep -oE '"key": *"[0-9]{8}\.pmtiles"' | grep -oE '[0-9]{8}' | sort | tail -1)
+build=$(curl -fsS --retry 5 --retry-all-errors https://build-metadata.protomaps.dev/builds.json | grep -oE '"key": *"[0-9]{8}\.pmtiles"' | grep -oE '[0-9]{8}' | sort | tail -1)
 [[ -n "$build" ]] || { echo "Could not find the current Protomaps build" >&2; exit 1; }
 run location-tiles-extract extract "https://build.protomaps.com/${build}.pmtiles" /build/basemap.pmtiles "--bbox=${LOCATION_MAP_BBOX}"
 run location-fetch publish-tiles

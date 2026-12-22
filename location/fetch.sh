@@ -6,7 +6,7 @@ PHOTON_VERSION="1.3.0"
 PHOTON_SHA256="a89707c0045e4807b2a1180e132e68e108d998709f48b6c94b98a6e281f571a5"
 ASSETS_COMMIT="028c18f713baecad011301ff7a69acc39bcc2ae7"   # protomaps/basemaps-assets
 
-get() { wget -q --tries=3 --timeout=60 -O "$2" "$1"; }
+get() { wget -q --tries=6 --waitretry=20 --retry-connrefused --timeout=60 -O "$2" "$1"; }
 
 case "${1:?usage: fetch.sh photon|assets|osm|publish-tiles|publish-geocoder}" in
   photon)

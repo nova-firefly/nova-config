@@ -13,6 +13,16 @@ KDF=(-aes-256-cbc -pbkdf2 -iter 600000 -pass "file:${PASS}")
 
 check_pass() { [[ $(wc -c < "$PASS") -ge 20 ]] || { echo "LOCATION_BACKUP_PASSPHRASE is missing or under 20 characters" >&2; exit 1; }; }
 
+# True only when the database answers and has no user. A database that is down is not
+# "waiting": it falls through to a backup that fails loudly.
+no_user_yet() {
+  case "$(psql -Atc "select to_regclass('public.users') is not null" 2>/dev/null)" in
+    f) return 0 ;;
+    t) [[ "$(psql -Atc 'select count(*) from users')" == 0 ]] ;;
+    *) return 1 ;;
+  esac
+}
+
 backup() {
   local name; name="location-$(date +%Y%m%d-%H%M%S)"
   cd /backup
@@ -33,11 +43,11 @@ case "${1:?usage: backup.sh loop|now|restore-test}" in
   loop)
     check_pass
     while true; do
-      if [[ "$(psql -Atc 'select count(*) from users' 2>/dev/null || echo 0)" == 0 && ! -e /tmp/started ]]; then
+      if no_user_yet; then
         [[ -e /tmp/waiting ]] || echo "Waiting for the first Dawarich user before backing up"
         touch /tmp/waiting; sleep 300 & wait $!; continue
       fi
-      touch /tmp/started; rm -f /tmp/waiting
+      rm -f /tmp/waiting
       if ! find /backup -name 'location-*.sha256' -mmin -1380 | grep -q .; then
         # A separate process: `backup || ...` would switch off set -e inside the function,
         # and a failed pg_dump could then be recorded as a complete backup.
