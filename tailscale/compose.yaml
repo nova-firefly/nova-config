@@ -1,0 +1,82 @@
+# Tailscale Stack - subnet router for remote access to the home LAN
+# Usage: ./nova.sh up tailscale   (or: docker compose -f tailscale/compose.yaml up -d)
+# Requires .env file for: TS_AUTHKEY (first login only)
+#
+# Advertises 192.168.0.0/24 to the tailnet so Keenan's phone/laptop can reach any
+# LAN device (Plex, Home Assistant, SMB, the router) from anywhere.
+#
+# No router port forward: Tailscale punches through NAT, and falls back to its DERP
+# relays when it can't. Nothing on nova is exposed to the internet by this stack.
+# (Replaces the closed wg-easy attempt, PR #100, which needed UDP 51820 forwarded.)
+#
+# Why host networking + kernel mode:
+#   - tailscaled must sit in the host's network namespace to forward packets onto the
+#     LAN (and to reach nova's own LAN IP). Userspace/netstack mode would work too but
+#     is slower and only proxies TCP/UDP/ping.
+#   - NET_ADMIN + NET_RAW + /dev/net/tun are the minimum tailscaled needs to create
+#     tailscale0 and install its iptables/nftables rules. Everything else is dropped.
+#   - Docker already sets net.ipv4.ip_forward=1 on the host; Tailscale inserts its own
+#     ts-forward chain ahead of Docker's FORWARD DROP policy.
+#   - LAN devices see tailnet traffic as coming from nova (SNAT is on by default), so
+#     the router needs no static route.
+#
+# Auth: TS_AUTHKEY is only used on first login. Node state (machine + node keys)
+# lives in the tailscale_state volume, so after the first `up` the key can (and
+# should) be left to expire. TS_AUTH_ONCE stops the key being re-applied on restart.
+#
+# Bootstrap: see context/stacks.md "tailscale stack" — create auth key, add to .env,
+# `./nova.sh init`, `./nova.sh up tailscale`, approve the subnet route in the admin console.
+
+name: tailscale
+
+services:
+
+  tailscale:
+    image: "tailscale/tailscale:stable"
+    container_name: "tailscale"
+    hostname: "nova"
+    environment:
+      - "TZ=${TZ}"
+      - "TS_AUTHKEY=${TS_AUTHKEY:-}"
+      - "TS_AUTH_ONCE=true"
+      - "TS_HOSTNAME=nova"
+      - "TS_STATE_DIR=/var/lib/tailscale"
+      - "TS_USERSPACE=false"
+      - "TS_ROUTES=192.168.0.0/24"
+      # nova runs AdGuard; never let tailnet DNS settings rewrite its resolver.
+      - "TS_ACCEPT_DNS=false"
+      # Health endpoint on the host's loopback only (host networking).
+      - "TS_LOCAL_ADDR_PORT=127.0.0.1:9002"
+      - "TS_ENABLE_HEALTH_CHECK=true"
+    healthcheck:
+      # /healthz is 200 once the node has a tailnet IP.
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:9002/healthz || exit 1"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
+    network_mode: "host"
+    devices:
+      - "/dev/net/tun:/dev/net/tun"
+    cap_drop:
+      - "ALL"
+    cap_add:
+      - "NET_ADMIN"
+      - "NET_RAW"
+    security_opt:
+      - "no-new-privileges:true"
+    labels:
+      # No web UI → no Traefik/Homepage labels. Managed at login.tailscale.com.
+      # Notify-only: an unattended bad update would cut remote access exactly when
+      # nobody is home to fix it. Deploy with `./nova.sh update tailscale`.
+      wud.watch: "true"
+      wud.watch.digest: "true"
+      wud.trigger.include: "discord.notify"
+    restart: "unless-stopped"
+    volumes:
+      - "tailscale_state:/var/lib/tailscale"
+
+volumes:
+
+  tailscale_state:
+    external: true

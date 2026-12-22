@@ -8,6 +8,7 @@ All stacks managed via `./nova.sh` (the `nova` command from the dev containers);
 |-------|------|----------|
 | infra | infra/compose.yaml | traefik, homepage, arcane, duckdns, glances, beszel, beszel-agent, volume-sharer, wud, socket-proxy, socket-proxy-sablier, sablier, runners-socket-proxy, nova-config-sync, runner-nova-config, runner-movienight |
 | dns | dns/compose.yaml | adguard, certs-dumper |
+| tailscale | tailscale/compose.yaml | tailscale |
 | authelia | authelia/compose.yaml | authelia, redis |
 | media | media/compose.yaml | plex, radarr, sonarr, bazarr, prowlarr, tautulli, seerr, kometa, kometa-quickstart, internal-webhook, gluetun, qbittorrent, metube, decluttarr, recyclarr, homescreen-hero |
 | immich | immich/compose.yaml | immich-server, immich-machine-learning, immich-postgres, immich-redis, immich-power-tools, immich-pet-tagger |
@@ -505,6 +506,50 @@ docker volume create minecraft_paper_data
 6. Settings → enable polling, set interval (default 10 min).
 
 **Recovery:** if Strava or Hevy refresh tokens are revoked, re-do the matching auth step. To wipe state, remove the `strava_hevy_data` volume; already-imported Hevy workouts are not duplicated because Hevy 409s and the service then PUTs to the same deterministic workout ID.
+
+---
+
+## tailscale stack (`tailscale/compose.yaml`)
+
+**Purpose:** Remote access to the home LAN. A Tailscale subnet router advertising `192.168.0.0/24`, so tailnet devices (Keenan's phone and laptop) reach anything on the LAN as if at home. Replaces the closed wg-easy attempt (PR #100).
+
+| Service | Image | Port | URL | Notes |
+|---------|-------|------|-----|-------|
+| tailscale | tailscale/tailscale:stable | — (host network; healthz on `127.0.0.1:9002`) | — (admin: login.tailscale.com) | Kernel-mode tailscaled, `TS_ROUTES=192.168.0.0/24`, `TS_ACCEPT_DNS=false` |
+
+**No router port forward.** Tailscale traverses NAT itself and falls back to DERP relays; nothing on nova is exposed to the internet.
+
+**Networking:** `network_mode: host` + `/dev/net/tun`, `cap_drop: ALL` with only `NET_ADMIN`/`NET_RAW` added. Relies on Docker's host-wide `net.ipv4.ip_forward=1`; Tailscale adds its own `ts-forward` chain ahead of Docker's FORWARD DROP. Subnet traffic is SNATed to nova's LAN IP, so the router needs no static route.
+
+**External volumes:** `tailscale_state` (machine + node keys). Losing it means re-authenticating and a new device entry in the admin console.
+
+**Required env:** `TS_AUTHKEY`, first login only (`TS_AUTH_ONCE=true`). Use a one-off, non-reusable key with a short expiry; once the node is logged in the key can expire and be removed from `.env`.
+
+**WUD:** notify-only. An unattended bad update would cut remote access while away. Deploy with `./nova.sh update tailscale`.
+
+**Bootstrap (one-time):**
+1. Admin console → Settings → Keys → Generate auth key: **not** reusable, **not** ephemeral, expiry 1 day, no tags (an untagged node is owned by your user, so node-key expiry stays on).
+2. Add `TS_AUTHKEY=tskey-auth-...` to `.env`.
+3. `./nova.sh init` (creates `tailscale_state`), then `./nova.sh up tailscale`.
+4. Admin console → Machines → `nova` → Edit route settings → approve `192.168.0.0/24`.
+5. Install Tailscale on phone/laptop and sign in with the same account. Linux clients need `tailscale up --accept-routes`; iOS, Android, macOS and Windows accept routes by default.
+
+**Recommended tailnet policy** (Access controls; replaces the default allow-all; substitute your Tailscale login):
+```json
+{
+  "grants": [
+    { "src": ["YOUR-LOGIN"], "dst": ["192.168.0.0/24"], "ip": ["*"] },
+    { "src": ["YOUR-LOGIN"], "dst": ["YOUR-LOGIN"],     "ip": ["*"] }
+  ]
+}
+```
+Also: Settings → Device management → **Require device approval**; leave **key expiry on** for every device (default 180 days).
+
+**Key expiry renewal:** `nova`'s node key expires every 180 days (the admin console warns ahead of time; the subnet route drops when it lapses). Generate a fresh one-off auth key and, on the host:
+`docker exec tailscale tailscale up --force-reauth --auth-key=tskey-auth-... --hostname=nova --advertise-routes=192.168.0.0/24 --accept-dns=false`
+Same machine, so the device entry and route approval are kept.
+
+**Verify:** `docker logs tailscale` shows `Startup complete`; from a phone on cellular with Tailscale on, open a LAN IP (e.g. the router).
 
 ---
 
