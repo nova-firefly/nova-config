@@ -14,6 +14,12 @@ const context = await browser.newContext({
   viewport: { width: 1200, height: 800 },
 })
 const page = await context.newPage()
+process.on("uncaughtException", async (e) => {
+  console.log("FAIL  browser:", e.message.split("\n")[0], "at", page.url())
+  console.log(answered.slice(-12).join("\n"))
+  await page.screenshot({ path: "/tmp/map.png" }).catch(() => {})
+  process.exit(1)
+})
 const answered = [], blocked = []
 page.on("response", (r) => answered.push(`${r.status()} ${r.url()}`))
 page.on("console", (m) => { if (/Content Security Policy/i.test(m.text())) blocked.push(m.text().slice(0, 300)) })
