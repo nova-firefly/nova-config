@@ -1,5 +1,5 @@
 #!/bin/bash
-# Runs inside location-backup (loop, now) and location-restore (restore-test).
+# Runs inside location-backup (loop, now, restore-live) and location-restore (restore-test).
 # Each backup is three files in /backup:
 #   location-<time>.db.enc       pg_dump custom format, encrypted
 #   location-<time>.files.enc    tar of uploads and exports, encrypted
@@ -38,7 +38,26 @@ backup() {
   echo "$(date '+%F %T') backup complete: ${name}"
 }
 
-case "${1:?usage: backup.sh loop|now|restore-test}" in
+# Choose a backup (newest by default) and check its checksums.
+pick() {
+  cd /backup
+  base="${1:-$(find . -maxdepth 1 -name 'location-*.sha256' | sort | tail -1)}"
+  base="${base#./}"; base="${base%.sha256}"
+  [[ -n "$base" && -f "${base}.sha256" ]] || { echo "FAIL: no complete backup found" >&2; exit 1; }
+  echo "Using ${base}"
+  sha256sum -c --quiet "${base}.sha256"
+}
+
+decrypt() { openssl enc -d "${KDF[@]}" -in "/backup/${base}.$1.enc"; }
+
+# template0, because this Postgres image pre-creates extensions that collide with the dump.
+restore_into() {
+  dropdb --if-exists "$1"
+  createdb -T template0 "$1"
+  decrypt db | pg_restore --no-owner --exit-on-error -d "$1"
+}
+
+case "${1:?usage: backup.sh loop|now|restore-test|restore-live|decrypt-files}" in
   now) check_pass; backup ;;
   loop)
     check_pass
@@ -57,21 +76,26 @@ case "${1:?usage: backup.sh loop|now|restore-test}" in
     done
     ;;
   restore-test)
-    check_pass
-    cd /backup
-    latest=$(find . -maxdepth 1 -name 'location-*.sha256' | sort | tail -1)
-    [[ -n "$latest" ]] || { echo "FAIL: no complete backup found" >&2; exit 1; }
-    base="${latest%.sha256}"
-    echo "Testing ${base#./}"
-    sha256sum -c --quiet "$latest"
-    openssl enc -d "${KDF[@]}" -in "${base}.files.enc" | tar -tf - | wc -l | sed 's/^/files in upload archive: /'
-    openssl enc -d "${KDF[@]}" -in "${base}.db.enc" | pg_restore --no-owner --exit-on-error -d "$PGDATABASE"
+    check_pass; pick "${2:-}"
+    decrypt files | tar -tf - | wc -l | sed 's/^/files in upload archive: /'
+    restore_into restore_test
     # Counts only: no names, dates or coordinates are printed.
     for t in users points visits places imports; do
-      printf '%-8s %s rows\n' "$t" "$(psql -Atc "select count(*) from ${t}")"
+      printf '%-8s %s rows\n' "$t" "$(psql -d restore_test -Atc "select count(*) from ${t}")"
     done
-    [[ "$(psql -Atc 'select count(*) from users')" -gt 0 ]] || { echo "FAIL: restored database has no users" >&2; exit 1; }
+    [[ "$(psql -d restore_test -Atc 'select count(*) from users')" -gt 0 ]] || { echo "FAIL: restored database has no users" >&2; exit 1; }
     echo "RESTORE TEST PASSED"
     ;;
+  restore-live)   # replaces the live database; stop location-app first (context/location.md)
+    check_pass; pick "${2:-}"
+    restore_into location_restored
+    psql -d postgres -v ON_ERROR_STOP=1 -qc "select pg_terminate_backend(pid) from pg_stat_activity where datname='${PGDATABASE}'" >/dev/null
+    old="location_before_$(date +%Y%m%d%H%M%S)"
+    psql -d postgres -v ON_ERROR_STOP=1 -qc "alter database ${PGDATABASE} rename to ${old}" \
+      -c "alter database location_restored rename to ${PGDATABASE}"
+    echo "Database restored. The previous one is kept as ${old}; drop it once you are happy."
+    ;;
+  decrypt-files)   # tar of uploads and exports to stdout
+    check_pass; pick "${2:-}" >&2; decrypt files ;;
   *) echo "unknown command: $1" >&2; exit 1 ;;
 esac

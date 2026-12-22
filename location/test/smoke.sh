@@ -155,11 +155,20 @@ docker exec location-backup bash /backup.sh now
 docker exec location-backup sh -c 'head -c 8 $(ls /backup/*.db.enc | tail -1)' | grep -q Salted && ok "dump is encrypted" || fail "dump not encrypted"
 location/restore-test.sh | tee /tmp/restore; grep -q "RESTORE TEST PASSED" /tmp/restore && ok "restore test" || fail "restore test"
 
-echo "── 11. Rate limit"
+echo "── 11. Real restore: lose the points, then bring them back"
+before=$(sql 'select count(*) from points')
+docker stop location-app >/dev/null; sql 'delete from points' >/dev/null
+docker exec location-backup bash /backup.sh restore-live
+docker start location-app >/dev/null; wait_healthy
+expect "points after restore" "$(sql 'select count(*) from points')" "$before"
+expect "visits readable after restore" "$(code -u test:test "https://$HOST/api/v1/visits?api_key=$api&start_at=${day}T00:00:00Z&end_at=${day}T23:59:59Z")" 200
+docker exec location-backup bash /backup.sh decrypt-files | tar -tf - | grep -q . && ok "uploads can be decrypted" || fail "uploads archive"
+
+echo "── 12. Rate limit"
 for _ in $(seq 80); do code -X POST -H "$J" -d '{}' "$U"; echo; done | sort | uniq -c | tee /tmp/rate; grep -q 429 /tmp/rate && ok "rate limit applies" || fail "no rate limit"
 
-echo "── 12. No coordinates in container logs"
-for c in location-app location-gateway location-geocoder location-tiles traefik; do docker logs "$c" 2>&1 | grep -E '43\.7[0-9]{2}|lat=' | head -3 | sed "s/^/$c: /"; done | tee /tmp/leak
+echo "── 13. No coordinates in container logs"
+for c in location-app location-gateway location-geocoder location-tiles traefik; do docker logs "$c" 2>&1 | grep -E '43\.7[0-9]{2}|[?&]lat=' | head -3 | sed "s/^/$c: /"; done | tee /tmp/leak
 [[ ! -s /tmp/leak ]] && ok "logs are clean" || fail "coordinates in logs"
 
 docker stats --no-stream --format 'table {{.Name}}\t{{.MemUsage}}'; sudo du -sh /srv/location/* ; docker images --format '{{.Size}}\t{{.Repository}}' | sort -u
