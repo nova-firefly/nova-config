@@ -29,6 +29,7 @@ case "${1:?usage: fetch.sh photon|assets|osm|publish-tiles|publish-geocoder}" in
   osm)
     get "$LOCATION_OSM_PBF_URL" /build/region.osm.pbf
     get "${LOCATION_OSM_PBF_URL}.md5" /build/region.md5
+    chmod a+r /build/region.osm.pbf
     [[ "$(cut -d' ' -f1 /build/region.md5)" == "$(md5sum /build/region.osm.pbf | cut -d' ' -f1)" ]] \
       || { echo "OSM extract checksum mismatch, run setup again" >&2; exit 1; }
     ;;

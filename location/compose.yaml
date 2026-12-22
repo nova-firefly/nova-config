@@ -358,8 +358,8 @@ services:
         mkdir -p db redis storage geocoder maps/tiles maps/assets build
         chown 70:70 db; chown 999:1000 redis; chown 1000:1000 geocoder maps maps/tiles maps/assets build
         chown "$$OWNER" storage /backup
-        chmod 700 db redis storage geocoder build
-        chmod 755 maps maps/tiles maps/assets
+        chmod 700 db redis storage geocoder
+        chmod 755 maps maps/tiles maps/assets build   # public map data only
         chmod 711 /data
     environment:
       - "OWNER=${PUID:-1000}:${PGID:-1000}"
