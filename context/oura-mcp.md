@@ -11,9 +11,7 @@ Read-only Oura data (sleep, readiness, activity, workouts, HRV) for Claude, as a
 
 ## Setup
 
-Do these in order. Run them on nova over a normal SSH session, **not** the
-`shell.${NOVA_DOMAIN}` browser terminal: step 5 restarts Traefik, which would cut that
-terminal off halfway. All commands run from the nova-config directory.
+Do these in order, over SSH on nova, from the nova-config directory.
 
 1. **Create the Oura app** at <https://developer.ouraring.com/applications> (not the older
    cloud portal) with redirect URI `http://localhost:8765/callback`, exactly.
