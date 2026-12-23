@@ -42,7 +42,7 @@ services:
       homepage.icon: "stirling-pdf.svg"
       homepage.href: "http://stirling-pdf.${NOVA_DOMAIN}"
       homepage.description: "PDF tools"
-      # ondemand- prefix: homepage/custom.css shows 💤 instead of a dot while Sablier has it stopped
+      # ondemand- prefix: homepage/custom.css shows 💤 instead of ❌ while Sablier has it stopped
       homepage.id: "ondemand-stirling-pdf"
       wud.watch: "true"
       wud.watch.digest: "true"
@@ -235,7 +235,7 @@ services:
       homepage.icon: "mdi-image-edit"
       homepage.href: "https://snapotter.${NOVA_DOMAIN}"
       homepage.description: "Image tools"
-      # ondemand- prefix: homepage/custom.css shows 💤 instead of a dot while Sablier has it stopped
+      # ondemand- prefix: homepage/custom.css shows 💤 instead of ❌ while Sablier has it stopped
       homepage.id: "ondemand-snapotter"
       wud.watch: "true"
       wud.watch.digest: "true"

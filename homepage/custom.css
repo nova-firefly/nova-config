@@ -1,0 +1,69 @@
+/* Status emoji: a distinct shape per state, so the meaning doesn't depend on
+ * colour or on a hover tooltip (phones have none).
+ *
+ *   ✅ up         running, and healthy if it has a healthcheck
+ *   ⏳ starting   running, healthcheck not passed yet
+ *   💤 asleep     stopped on purpose by Sablier; opening the tile wakes it
+ *   ⚠️ unhealthy  running, but failing its healthcheck
+ *   ❌ down       stopped, crashed or missing
+ *   ⏸️ paused     docker pause
+ *   ❓ unknown    page still loading, or Homepage can't reach Docker
+ *
+ * Homepage puts the state in a docker-status-<state> class. The original word
+ * is hidden and replaced; a state not listed here keeps Homepage's own word.
+ * 💤 needs homepage.id "ondemand-<service>" on the container. */
+
+.docker-status-healthy,
+.docker-status-running { --status-icon: "✅"; }
+
+.docker-status-starting { --status-icon: "⏳"; }
+
+.docker-status-unhealthy { --status-icon: "⚠️"; }
+
+.docker-status-exited,
+.docker-status-dead,
+.docker-status-not-found,
+.docker-status-restarting,
+.docker-status-created { --status-icon: "❌"; }
+
+.docker-status-paused { --status-icon: "⏸️"; }
+
+.docker-status-unknown,
+.docker-status-error { --status-icon: "❓"; }
+
+.service[id^="ondemand-"] .docker-status:is(.docker-status-exited, .docker-status-created) {
+  --status-icon: "💤";
+}
+
+.docker-status:is(
+  .docker-status-healthy, .docker-status-running, .docker-status-starting,
+  .docker-status-unhealthy, .docker-status-exited, .docker-status-dead,
+  .docker-status-not-found, .docker-status-restarting, .docker-status-created,
+  .docker-status-paused, .docker-status-unknown, .docker-status-error
+) {
+  margin-top: 6px;
+  padding: 0;
+  background: none;
+}
+
+.docker-status > div {
+  font-size: 11px;
+}
+
+.docker-status:is(
+  .docker-status-healthy, .docker-status-running, .docker-status-starting,
+  .docker-status-unhealthy, .docker-status-exited, .docker-status-dead,
+  .docker-status-not-found, .docker-status-restarting, .docker-status-created,
+  .docker-status-paused, .docker-status-unknown, .docker-status-error
+) > div {
+  font-size: 0;
+  line-height: 0;
+  color: #fff;
+}
+
+.docker-status > div::after {
+  content: var(--status-icon, none);
+  display: block;
+  font-size: 16px;
+  line-height: 20px;
+}

@@ -5,11 +5,11 @@ headerStyle: clean
 background:
   image: https://images.unsplash.com/photo-1506318137071-a8e063b4bec0
 cardBlur: xs
-# Denser grid: use the full screen width, equal-height cards, and a small
-# status dot instead of the "running" pill (green = up, red = down/asleep).
+# Denser grid: use the full screen width and equal-height cards. Status shows as
+# an emoji (✅ 💤 ❌ ...), set in custom.css. Not "dot": a bare
+# colour needs a hover tooltip to explain it, and phones have none.
 fullWidth: true
 useEqualHeights: true
-statusStyle: dot
 layout:
   Media:
     style: row
