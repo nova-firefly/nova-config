@@ -114,19 +114,20 @@ services:
       traefik.http.services.pomerium.loadbalancer.server.port: "8080"
       # Edge check: a request without a sign-in must get exactly 401. That proves DNS,
       # TLS, Traefik and Pomerium are up, and alerts if the sign-in ever stops being
-      # enforced.
-      kuma.oura-mcp-gate.http.name: "Oura MCP (rejects requests without a sign-in)"
+      # enforced. actual-mcp (tools stack) declares the same group: keep them identical.
+      kuma.mcp-connectors.group.name: "MCP connectors"
+      kuma.oura-mcp-gate.http.name: "Oura MCP"
       kuma.oura-mcp-gate.http.url: "https://oura-mcp.${NOVA_DOMAIN}/mcp"
       kuma.oura-mcp-gate.http.accepted_statuscodes: '["401"]'
       kuma.oura-mcp-gate.http.max_redirects: "0"
       kuma.oura-mcp-gate.http.expiry_notification: "true"
-      kuma.oura-mcp-gate.http.parent_name: "edge"
-      kuma.location-mcp-gate.http.name: "Location MCP (rejects requests without a sign-in)"
+      kuma.oura-mcp-gate.http.parent_name: "mcp-connectors"
+      kuma.location-mcp-gate.http.name: "Location MCP"
       kuma.location-mcp-gate.http.url: "https://location-mcp.${NOVA_DOMAIN}/mcp"
       kuma.location-mcp-gate.http.accepted_statuscodes: '["401"]'
       kuma.location-mcp-gate.http.max_redirects: "0"
       kuma.location-mcp-gate.http.expiry_notification: "true"
-      kuma.location-mcp-gate.http.parent_name: "edge"
+      kuma.location-mcp-gate.http.parent_name: "mcp-connectors"
       # Notify only: read the release notes and security advisories before bumping.
       wud.watch: "true"
       wud.tag.include: "^v\\d+\\.\\d+\\.\\d+$"
