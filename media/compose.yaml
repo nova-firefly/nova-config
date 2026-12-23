@@ -785,7 +785,7 @@ services:
       homepage.icon: "plex.svg"
       homepage.href: "https://homescreen-hero.${NOVA_DOMAIN}"
       homepage.description: "Collections"
-      # ondemand- prefix: homepage/custom.css shows "Asleep" instead of "Down" while Sablier has it stopped
+      # ondemand- prefix: homepage/custom.css shows 💤 instead of ❌ while Sablier has it stopped
       homepage.id: "ondemand-homescreen-hero"
       wud.watch: "true"
       wud.watch.digest: "true"

@@ -6,7 +6,7 @@ background:
   image: https://images.unsplash.com/photo-1506318137071-a8e063b4bec0
 cardBlur: xs
 # Denser grid: use the full screen width and equal-height cards. Status shows as
-# a worded pill (Up / Asleep / Down...), styled in custom.css. Not "dot": a bare
+# an emoji (✅ 💤 ❌ ...), set in custom.css. Not "dot": a bare
 # colour needs a hover tooltip to explain it, and phones have none.
 fullWidth: true
 useEqualHeights: true
