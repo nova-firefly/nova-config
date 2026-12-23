@@ -34,14 +34,17 @@ one named volume, `location_backup`, holds encrypted files only.
 OpenStreetMap tags many breweries as `craft=brewery` and some as `amenity=pub` or `bar`, so the
 label is only as good as the map. Fix wrong ones at openstreetmap.org, then refresh map data.
 
-**Venue tags.** `location/venue-tags.rb` tags new bars, breweries, pubs and restaurants, so you
-can filter by type.
+**Venue tags.** `location/venue-tags.rb` tags every new place with its type (Bar, Cafe, Fast food,
+Supermarket, ...), so you can filter by type. Streets, towns and plain addresses get no tag.
+- **Serves Alcohol** is added to bars, beer gardens, breweries, distilleries, nightclubs, pubs and
+  wineries. Restaurants, cafes and hotels don't get it, because the map type doesn't say which
+  serve alcohol: add it by hand, or change `ALCOHOL_TYPES` in that file.
 - For places you had before, run `location/setup.sh tag-places` once on the host.
 - A tag you remove stays removed, unless you run `tag-places` again. Places you gave a name of
   your own are skipped.
-- Dawarich counts any tag as you confirming the place. These four don't count, even when you add
-  one by hand: the place stays "unconfirmed" and is cleaned up once no visit uses it.
-- More types: add them to `TYPES` in that file. The map's timeline only offers the first 8 tags.
+- Dawarich counts any tag as you confirming the place. Tags that match the place's own type don't
+  count: the place stays "unconfirmed" and is cleaned up once no visit uses it.
+- The map's timeline shows Serves Alcohol first, then the most used tags, 20 at most.
 
 ## Outbound connections
 

@@ -141,40 +141,46 @@ echo "── 6a. Venue tags"
 tagged() { # place name
   docker exec -i location-db psql -U location -d location -At -v name="$1" <<< "select coalesce(string_agg(distinct t.name, ','), '') from places p join taggings g on g.taggable_type='Place' and g.taggable_id=p.id join tags t on t.id=g.tag_id where p.name=:'name'"
 }
-expect "tag on the bar"        "$(tagged "$bar_name (Bar)")" Bar
+expect "tag on the bar"        "$(tagged "$bar_name (Bar)")" "Bar,Serves Alcohol"
 expect "tag on the restaurant" "$(tagged "$food_name (Restaurant)")" Restaurant
 sql 'delete from taggings' >/dev/null
 rails_run "Place.find_each { |p| ReverseGeocodingJob.perform_now('place', p.id) }"
 expect "removed tags stay removed" "$(sql 'select count(*) from taggings')" 0
 location/setup.sh tag-places
-expect "tag-places tags the bar" "$(tagged "$bar_name (Bar)")" Bar
+expect "tag-places tags the bar" "$(tagged "$bar_name (Bar)")" "Bar,Serves Alcohol"
 location/setup.sh tag-places | grep -q '^0 places tagged' && ok "a second run adds nothing" || fail "tag-places is not stable"
 # shellcheck disable=SC2016  # Ruby, not shell
 rails_run '
   def check(what, good) = good ? puts("PASS  #{what}") : abort("FAIL  #{what}")
   u = User.first
-  make = lambda do |name, type, **more|
+  make = lambda do |name, type, key = "amenity", **more|
     u.places.create!(name: name, latitude: 43.70, longitude: 7.40, source: :photon,
-                     geodata: { "properties" => { "name" => "Made Up", "osm_value" => type } }, **more)
+                     geodata: { "properties" => { "name" => "Made Up", "osm_key" => key, "osm_value" => type } }, **more)
   end
   names = ->(place) { Tag.joins(:taggings).where(taggings: { taggable_type: "Place", taggable_id: place.id }).pluck(:name).sort }
   a = make.call("Made Up (Pub)", "pub")
-  check "a new pub is tagged", names.call(a) == ["Pub"]
+  check "a new pub is tagged", names.call(a) == ["Pub", "Serves Alcohol"] && a.reload.tags.first.name == "Pub"
   check "a venue tag does not confirm the place", Place.unconfirmed_for(u).exists?(a.id)
   a.update!(geodata: { "properties" => { "name" => "Made Up", "osm_value" => "brewery" } })
-  check "the tag follows a changed type", names.call(a) == ["Brewery"]
+  check "the tag follows a changed type", names.call(a) == ["Brewery", "Serves Alcohol"]
   a.tags << u.tags.create!(name: "Mine")
   check "your own tag confirms the place", !Place.unconfirmed_for(u).exists?(a.id)
-  check "your own tag prevents cleanup", !Places::DeleteIfOrphan.call(a.id) && names.call(a) == %w[Brewery Mine]
+  check "your own tag prevents cleanup", !Places::DeleteIfOrphan.call(a.id) && names.call(a) == ["Brewery", "Mine", "Serves Alcohol"]
   b = make.call("Made Up (Bar)", "bar")
   check "a venue tag does not prevent cleanup", Places::DeleteIfOrphan.call(b.id) && !Place.exists?(b.id) && names.call(b).empty?
   c = make.call("Home of Sam", "bar", user_named: true)
   check "a place with your own name is left alone", names.call(c).empty?
   d = make.call("Made Up", "bar", user_named: true)
-  check "a venue you picked yourself is tagged", names.call(d) == ["Bar"]
-  e = make.call("Made Up (Bank)", "bank")
-  check "other types get no tag", names.call(e).empty?
-  [a, c, d, e].each(&:destroy!)
+  check "a venue you picked yourself is tagged", names.call(d) == ["Bar", "Serves Alcohol"]
+  d.update!(geodata: { "properties" => { "name" => "Made Up", "osm_key" => "amenity", "osm_value" => "fast_food" } })
+  check "Serves Alcohol goes when the type no longer fits", names.call(d) == ["Fast food"]
+  e = make.call("Made Up (Restaurant)", "restaurant")
+  check "a restaurant is not marked as serving alcohol", names.call(e) == ["Restaurant"]
+  e.tags << u.tags.find_by!(name: "Serves Alcohol")
+  check "adding Serves Alcohol by hand confirms the place", !Place.unconfirmed_for(u).exists?(e.id)
+  f = make.call("Made Up (Residential)", "residential", "highway")
+  check "a street gets no tag", names.call(f).empty?
+  [a, c, d, e, f].each(&:destroy!)
   u.tags.find_by(name: "Mine").destroy!' || fail "venue tags"
 
 echo "── 6b. Claude connector (mcp stack)"
