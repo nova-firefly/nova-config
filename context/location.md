@@ -36,9 +36,10 @@ label is only as good as the map. Fix wrong ones at openstreetmap.org, then refr
 
 **Venue tags.** `location/venue-tags.rb` tags every new place with its type (Bar, Cafe, Fast food,
 Supermarket, ...), so you can filter by type. Streets, towns and plain addresses get no tag.
-- **Serves Alcohol** is added to bars, beer gardens, breweries, distilleries, nightclubs, pubs and
-  wineries. Restaurants, cafes and hotels don't get it, because the map type doesn't say which
-  serve alcohol: add it by hand, or change `ALCOHOL_TYPES` in that file.
+- **Serves Alcohol** is added to bars, beer gardens, breweries, distilleries, nightclubs, pubs,
+  restaurants and wineries. For restaurants it's a guess: the map type doesn't say, so remove it
+  from the ones that don't. Cafes and hotels don't get it: add it by hand, or change
+  `ALCOHOL_TYPES` in that file.
 - For places you had before, run `location/setup.sh tag-places` once on the host.
 - A tag you remove stays removed, unless you run `tag-places` again. Places you gave a name of
   your own are skipped.

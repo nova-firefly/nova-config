@@ -10,8 +10,9 @@
 # location/test/smoke.sh checks all of this, so an upgrade that breaks it fails in CI.
 module VenueTags
   ALCOHOL = 'Serves Alcohol'
-  # Restaurants, cafes and hotels are left out: OpenStreetMap's type does not say which do.
-  ALCOHOL_TYPES = %w[bar biergarten brewery distillery nightclub pub winery].freeze
+  # A guess for restaurants: most do, and OpenStreetMap's type does not say. Cafes and hotels
+  # are left out for the same reason.
+  ALCOHOL_TYPES = %w[bar biergarten brewery distillery nightclub pub restaurant winery].freeze
   NOT_VENUES = %w[boundary highway place].freeze   # borders, streets, towns and plain addresses
   COLOR = '#5D6D7E'
   ICONS = {

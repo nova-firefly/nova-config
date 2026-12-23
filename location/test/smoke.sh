@@ -142,7 +142,7 @@ tagged() { # place name
   docker exec -i location-db psql -U location -d location -At -v name="$1" <<< "select coalesce(string_agg(distinct t.name, ','), '') from places p join taggings g on g.taggable_type='Place' and g.taggable_id=p.id join tags t on t.id=g.tag_id where p.name=:'name'"
 }
 expect "tag on the bar"        "$(tagged "$bar_name (Bar)")" "Bar,Serves Alcohol"
-expect "tag on the restaurant" "$(tagged "$food_name (Restaurant)")" Restaurant
+expect "tag on the restaurant" "$(tagged "$food_name (Restaurant)")" "Restaurant,Serves Alcohol"
 sql 'delete from taggings' >/dev/null
 rails_run "Place.find_each { |p| ReverseGeocodingJob.perform_now('place', p.id) }"
 expect "removed tags stay removed" "$(sql 'select count(*) from taggings')" 0
@@ -174,8 +174,8 @@ rails_run '
   check "a venue you picked yourself is tagged", names.call(d) == ["Bar", "Serves Alcohol"]
   d.update!(geodata: { "properties" => { "name" => "Made Up", "osm_key" => "amenity", "osm_value" => "fast_food" } })
   check "Serves Alcohol goes when the type no longer fits", names.call(d) == ["Fast food"]
-  e = make.call("Made Up (Restaurant)", "restaurant")
-  check "a restaurant is not marked as serving alcohol", names.call(e) == ["Restaurant"]
+  e = make.call("Made Up (Cafe)", "cafe")
+  check "a cafe is not marked as serving alcohol", names.call(e) == ["Cafe"]
   e.tags << u.tags.find_by!(name: "Serves Alcohol")
   check "adding Serves Alcohol by hand confirms the place", !Place.unconfirmed_for(u).exists?(e.id)
   f = make.call("Made Up (Residential)", "residential", "highway")
