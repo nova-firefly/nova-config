@@ -53,5 +53,8 @@ if (mode === "map") {
   console.log(`local tiles ${tiles}, fonts ${fonts}, icons ${icons}`)
   if (!tiles || !fonts || !icons) { console.log("FAIL  local map incomplete\n" + answered.filter((a) => /basemap|styles/.test(a)).join("\n")); process.exit(1) }
   console.log("PASS  map drawn from local tiles, fonts and icons")
+  const chips = await page.locator(".tag-chip--toggle").evaluateAll((all) => all.map((c) => c.dataset.tagName))
+  if (chips[0] !== "serves alcohol" || !chips.includes("restaurant")) { console.log("FAIL  timeline tags: " + chips.join(", ")); process.exit(1) }
+  console.log("PASS  timeline offers Serves Alcohol first")
 }
 await browser.close()
