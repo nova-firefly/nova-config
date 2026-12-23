@@ -131,9 +131,10 @@ Take the stack down as in `context/mcp.md` "Rollback". To erase the Oura login a
 ### Monitoring
 
 - **Docker healthchecks** on all three containers. Beszel alerts if one is unhealthy.
-- **Uptime Kuma edge check** (AutoKuma labels) requests `/mcp` without a sign-in and expects
+- **Uptime Kuma edge check** ("Oura MCP" in the "MCP connectors" group) requests `/mcp` without a sign-in and expects
   **exactly 401**. It alerts if the route, TLS or Pomerium is down, and also if the sign-in ever
-  stops being enforced.
+  stops being enforced. Pomerium sends the 401, so this check does not notice a dead `oura-mcp`
+  or `mcp-token-proxy`; the healthchecks above do.
 - Neither notices an expired Oura login. `get_status` does.
 
 ### Known failures

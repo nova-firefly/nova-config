@@ -517,5 +517,6 @@ from `AUTOKUMA__DEFAULT_SETTINGS` in `tools/compose.yaml`.
 `kuma.<id>.<type>.<setting>: <value>` (POST/GraphQL, DNS, GameDig, expected 302…). Set
 `parent_name` to an existing group id (`edge`, `stack-<project>`). If no snippet in that stack
 declares the group, declare it too (`kuma.stack-dns.group.name: "Stack: dns"`). Examples:
-`movienight-backend` (POST), `authelia` (gate), `adguard` (dns), `minecraft` (gamedig).
+`movienight-backend` (POST), `authelia` (gate), `adguard` (dns), `minecraft` (gamedig),
+`pomerium` and `actual-mcp` (shared `MCP connectors` group; a green "401 - Unauthorized" is correct).
 Field names: https://autokuma.bigboot.dev/dev/entity-types/

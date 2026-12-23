@@ -148,6 +148,15 @@ services:
       # responses by default, so the SSE stream passes through intact).
       traefik.http.routers.actual-mcp.middlewares: "actual-mcp-sse@file"
       traefik.http.services.actual-mcp.loadbalancer.server.port: "3000"
+      # Edge check: a request without the bearer token must get exactly 401, which the
+      # server itself sends. mcp/compose.yaml declares the same group: keep them identical.
+      kuma.mcp-connectors.group.name: "MCP connectors"
+      kuma.actual-mcp-gate.http.name: "Actual MCP"
+      kuma.actual-mcp-gate.http.url: "https://actual-mcp.${NOVA_DOMAIN}/sse"
+      kuma.actual-mcp-gate.http.accepted_statuscodes: '["401"]'
+      kuma.actual-mcp-gate.http.max_redirects: "0"
+      kuma.actual-mcp-gate.http.expiry_notification: "true"
+      kuma.actual-mcp-gate.http.parent_name: "mcp-connectors"
       # Pinned version tag → let WUD notify on a new upstream release (semver tag
       # watch). No digest watch: we deliberately track versioned tags for
       # financial data, and deploy new versions by hand after review.

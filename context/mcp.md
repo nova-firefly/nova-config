@@ -152,7 +152,8 @@ any plan covering `/volumes` must exclude **`/volumes/mcp_oura_mcp_data`** and
    stays off the server's network. For a server in another stack, use an external network made by
    `nova.sh`, like `location_mcp`.
 3. Add a Pomerium route in `mcp/compose.yaml` with the group rule and an explicit tool list.
-4. Add a Traefik router with the same exact path list as `oura-mcp`, and a Kuma gate check.
+4. Add a Traefik router with the same exact path list as `oura-mcp`, and a Kuma gate check
+   in the `mcp-connectors` group.
 5. **Add connectors in Claude more than an hour apart** (reason below).
 
 ## Known limits
