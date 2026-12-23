@@ -1,0 +1,68 @@
+/* Status pills: one plain word per tile, so the meaning doesn't depend on
+ * colour or on a hover tooltip (phones have none).
+ *
+ *   Up         running, and healthy if it has a healthcheck
+ *   Starting   running, healthcheck not passed yet
+ *   Asleep     stopped on purpose by Sablier; opening the tile wakes it
+ *   Unhealthy  running, but failing its healthcheck
+ *   Down       stopped, crashed or missing
+ *
+ * Homepage puts the state in a docker-status-<state> class. The original word
+ * is hidden and replaced; a state not listed here keeps Homepage's own word.
+ * Asleep needs homepage.id "ondemand-<service>" on the container. */
+
+.docker-status {
+  margin-top: 6px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: rgb(15 23 42 / 0.75);
+}
+
+.docker-status > div {
+  font-size: 11px;
+  line-height: 14px;
+  font-weight: 600;
+  text-transform: none;
+  color: var(--status-color, #cbd5e1);
+}
+
+.docker-status:is(
+  .docker-status-healthy, .docker-status-running, .docker-status-starting,
+  .docker-status-unhealthy, .docker-status-exited, .docker-status-dead,
+  .docker-status-not-found, .docker-status-restarting, .docker-status-created
+) > div {
+  font-size: 0;
+  line-height: 0;
+}
+
+.docker-status > div::after {
+  content: var(--status-word, none);
+  display: block;
+  line-height: 14px;
+  font-size: 11px;
+}
+
+.docker-status-healthy,
+.docker-status-running { --status-word: "Up"; --status-color: #6ee7b7; }
+
+.docker-status-starting { --status-word: "Starting"; --status-color: #93c5fd; }
+
+.docker-status-unhealthy { --status-word: "Unhealthy"; --status-color: #fdba74; }
+
+.docker-status-exited,
+.docker-status-dead,
+.docker-status-not-found,
+.docker-status-restarting,
+.docker-status-created { --status-word: "Down"; --status-color: #fff; }
+
+/* Down is the one that needs attention: solid red. */
+.docker-status:is(
+  .docker-status-exited, .docker-status-dead, .docker-status-not-found,
+  .docker-status-restarting, .docker-status-created
+) { background: #b91c1c; }
+
+.service[id^="ondemand-"] .docker-status:is(.docker-status-exited, .docker-status-created) {
+  --status-word: "💤 Asleep";
+  --status-color: #cbd5e1;
+  background: rgb(15 23 42 / 0.75);
+}

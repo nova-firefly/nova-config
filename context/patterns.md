@@ -58,7 +58,7 @@ Reference for consistent patterns when editing compose files or adding new servi
 - MDI icons: `mdi-iconname` (e.g. `mdi-popcorn`) — emoji icons (`emoji-🍿`) are NOT supported in homepage v1.10+
 - `homepage.href` should use `https://` for externally-facing URLs
 - **Only services with a web UI get homepage labels.** Sidecars, APIs and headless workers (AutoKuma, Actual MCP, DB containers) stay off the dashboard.
-- Keep `homepage.description` to 1–3 words ("Subtitles", "Web terminal") so cards stay one line and more fit per screen. Status is a dot globally (`statusStyle: dot` in `settings.yaml`).
+- Keep `homepage.description` to 1–3 words ("Subtitles", "Web terminal") so cards stay one line and more fit per screen. Status is a worded pill (Up, Starting, Asleep, Unhealthy, Down), styled in `homepage/custom.css`. Don't set `statusStyle: dot`: a bare colour only explains itself in a hover tooltip, which phones don't have.
 
 ### WUD Labels
 - `wud.watch: "true"` — enable update watching
@@ -416,9 +416,9 @@ For services used occasionally (photo tools, ad-hoc utilities), Sablier stops th
    homepage.id: "ondemand-<service>"
    ```
 
-   Homepage's docker provider (`homepage/docker.yaml` → `socket-proxy`) surfaces container state as a dot. The `ondemand-` id prefix makes `homepage/custom.css` swap the orange "exited" dot for 💤 while Sablier has the container stopped, so idle reads differently from down without any extra description text. Clicking the tile navigates to the URL and Traefik/Sablier handle the wake via the ghost loading page — no separate button needed.
+   Homepage's docker provider (`homepage/docker.yaml` → `socket-proxy`) surfaces container state as a pill. The `ondemand-` id prefix makes `homepage/custom.css` show "💤 Asleep" instead of a red "Down" while Sablier has the container stopped (or created but never woken), so idle reads differently from down without any extra description text. Clicking the tile navigates to the URL and Traefik/Sablier handle the wake via the ghost loading page — no separate button needed.
 
-5. Verify: hit the URL after a fresh boot, cancel any active session (or wait 60m), then hit again — you should see the ghost loading theme, then the app. Homepage's tile dot should flip red while asleep and green after the wake.
+5. Verify: hit the URL after a fresh boot, cancel any active session (or wait 60m), then hit again — you should see the ghost loading theme, then the app. Homepage's tile should read "💤 Asleep" while stopped and "Up" after the wake.
 
 **Group semantics:** the Sablier plugin wakes/sleeps every container whose `sablier.group` label matches the `group` field of the middleware that was hit. For independent lifecycles (the default now), each service gets its own middleware with a unique `group` and a matching `sablier.group` label. If two services *must* wake together (e.g. a frontend that can't function without its backend — see `sablier-movienight-test` in `dynamic.yaml`), give them the same `sablier.group` value and point them at a shared middleware.
 
