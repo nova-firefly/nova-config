@@ -126,12 +126,14 @@ Then add DNS rewrites for `NOVA_DOMAIN` and `*.NOVA_DOMAIN` → nova's LAN IP (F
 
 **Middleware reference:** `authelia@file` — defined in `traefik/dynamic.yaml`; add to any router with: `traefik.http.routers.<name>.middlewares: "authelia@file"`
 
+**OIDC logins:** apps that sign in through Authelia themselves (Immich) are in `context/oidc.md`.
+
 **Path bypasses (`access_control.rules` in `configuration.yml`):** `bazarr` `^/api` — key-authenticated API reachable by scripts; UI stays behind 2FA. Add other `*arr` APIs the same way if needed.
 
 **Services excluded from Authelia protection:**
 - `plex` — native Plex app uses token auth; redirect breaks all clients
 - `homeassistant` — webhooks, integrations, mobile app use Bearer tokens; routed via dynamic.yaml (host network mode)
-- `immich` — mobile app uses API key headers; redirect breaks sync
+- `immich` — mobile app uses API key headers; redirect breaks sync. Signs in through Authelia over OIDC instead (`context/oidc.md`)
 - `overseerr` — "Sign in with Plex" OAuth flow + mobile app
 - `ma` (Music Assistant) — deep HA integration (add `middlewares: [authelia]` in dynamic.yaml to enable)
 - `root-redirect` — redirect rule, not a service; wrapping causes redirect loop
