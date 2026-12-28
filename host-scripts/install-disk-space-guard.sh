@@ -9,10 +9,10 @@
 #   - Installs disk-space-guard.service + .timer to /etc/systemd/system/
 #     (substituting the real nova-config path for @NOVA_CONFIG_DIR@)
 #   - Enables and starts the timer (fires 2 min after boot, then every 15 minutes)
-#   - Warns via ntfy at WARN_PCT and pauses qBittorrent at CRIT_PCT
+#   - Alerts via ntfy at WARN_PCT and again, urgently, at CRIT_PCT (alert-only)
 #
-# Requires NTFY_TOPIC, NOVA_DOMAIN, QBITTORRENT_USER and QBITTORRENT_PASS in
-# nova-config/.env — without the qBittorrent credentials the pause silently no-ops.
+# Requires NTFY_TOPIC and NOVA_DOMAIN in nova-config/.env.
+# Re-run after changing disk-space-guard.sh: the timer runs the /usr/local/bin copy.
 #
 # To uninstall:
 #   sudo systemctl disable --now disk-space-guard.timer
@@ -39,9 +39,9 @@ fi
 
 echo "Installing disk-space-guard using nova-config at: ${NOVA_CONFIG_DIR}"
 
-# Warn early about the credentials the pause path depends on. The guard swallows
-# curl failures with "|| true", so a missing password fails silently at 3am.
-for var in QBITTORRENT_USER QBITTORRENT_PASS NTFY_TOPIC NOVA_DOMAIN; do
+# Warn early about the settings alerts depend on. The guard swallows curl
+# failures with "|| true", so a missing value fails silently at 3am.
+for var in NTFY_TOPIC NOVA_DOMAIN; do
   if ! grep -qE "^${var}=.+" "${ENV_FILE}"; then
     echo "WARNING: ${var} is unset or empty in ${ENV_FILE}" >&2
   fi
@@ -75,6 +75,6 @@ systemctl list-timers disk-space-guard.timer --no-pager
 
 echo ""
 echo "Monitored mounts: / /srv/downloads /data1 /data2 /data3"
-echo "     Thresholds: warn at 85% used, pause qBittorrent at 92%."
-echo "     Any mount already above 92% will pause downloads on the first run."
+echo "     Thresholds: warn at 85% used, urgent alert at 92%."
+echo "     Any mount already above 92% alerts on the first run."
 echo "     Logs: journalctl -t disk-space-guard -f"
