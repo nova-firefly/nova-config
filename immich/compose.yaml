@@ -37,17 +37,14 @@ services:
       - ${UPLOAD_LOCATION}:/data
       - /etc/localtime:/etc/localtime:ro
     environment:
+      # List each variable here. Never use "env_file: .env": it hands Immich, which is public,
+      # every secret in the shared .env (Authelia's included).
       - "TZ=${TZ}"
+      - "DB_USERNAME=${DB_USERNAME}"
       - "DB_PASSWORD=${IMMICH_DB_PASSWORD}"
+      - "DB_DATABASE_NAME=${DB_DATABASE_NAME}"
       # `video` is required for NVENC; the toolkit default is compute,utility only.
       - "NVIDIA_DRIVER_CAPABILITIES=compute,video,utility"
-      - "IMMICH_DB_PATH=${IMMICH_DB_PATH}"
-      - "UPLOAD_LOCATION=${UPLOAD_LOCATION}"
-      - "DB_DATA_LOCATION=${DB_DATA_LOCATION}"
-      - "DB_USERNAME=${DB_USERNAME}"
-      - "DB_DATABASE_NAME=${DB_DATABASE_NAME}"
-    env_file:
-      - .env
     ports:
       - '2283:2283'
     depends_on:
@@ -98,8 +95,7 @@ services:
       MACHINE_LEARNING_WORKERS: 1
       MACHINE_LEARNING_INTRA_OP_THREADS: 4
       MACHINE_LEARNING_INTER_OP_THREADS: 1
-    env_file:
-      - .env
+      TZ: "${TZ}"
     restart: always
     healthcheck:
       disable: false

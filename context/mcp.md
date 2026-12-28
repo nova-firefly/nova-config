@@ -61,8 +61,9 @@ inside Docker with the real certificate, without depending on LAN DNS.
   services, and `nova.sh` skips it. (Plain `docker compose up` calls an empty stack an error, so
   `run_compose` checks first.)
 - **Variables use `${VAR:-}`, not `${VAR:?}`.** Compose checks `:?` even for inactive profiles.
-- **Authelia's OIDC block is conditional.** `authelia/configuration.yml` leaves it out unless all
-  three `AUTHELIA_OIDC_*` values are set.
+- **Authelia's OIDC block is conditional.** `authelia/configuration.yml` leaves it out unless the
+  HMAC secret, the signing key and at least one client's hash are set. Pomerium's client is left
+  out while `AUTHELIA_OIDC_POMERIUM_SECRET_HASH` is empty.
 - **A merge alone changes nothing on the host.** The live tree changes on `git pull`. After that,
   `nova-reconcile` (15 min) and `nova-heal` (3 h) only start services that are *missing*.
 
@@ -115,8 +116,9 @@ Authelia account may be compromised, change its password first, or it can just s
 docker rm -f pomerium mcp-token-proxy oura-mcp
 ```
 
-Nothing else depends on these. The Authelia block and `traefik_mcp` can stay. To turn OIDC off,
-empty the three `AUTHELIA_OIDC_*` values and run `./nova.sh recreate authelia authelia`.
+Nothing else depends on these. The Authelia block and `traefik_mcp` can stay. To remove
+Pomerium from Authelia, empty `AUTHELIA_OIDC_POMERIUM_SECRET_HASH` (only that one: Immich's login
+uses the other two, see `context/oidc.md`) and run `./nova.sh recreate authelia authelia`.
 
 ### Who called what
 

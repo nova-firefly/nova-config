@@ -77,10 +77,11 @@ identity_validation:
   reset_password:
     jwt_secret: "placeholder-overridden-by-AUTHELIA_IDENTITY_VALIDATION_RESET_PASSWORD_JWT_SECRET-env"
 
-# OpenID Connect provider. One client: Pomerium, the sign-in gate for the mcp stack
-# (context/mcp.md). The whole block disappears unless all three secrets are set, so
-# Authelia starts normally on a host whose .env isn't filled in.
-{{- if and (env "NOVA_OIDC_HMAC_SECRET") (env "NOVA_OIDC_JWKS_KEY_B64") (env "NOVA_OIDC_POMERIUM_SECRET_HASH") }}
+# OpenID Connect provider. Clients: Pomerium, the sign-in gate for the mcp stack
+# (context/mcp.md), and Immich (context/oidc.md). A client is left out while its secret hash
+# is empty. The whole block disappears without the HMAC secret, the signing key and at least
+# one client, so Authelia starts normally on a host whose .env isn't filled in.
+{{- if and (env "NOVA_OIDC_HMAC_SECRET") (env "NOVA_OIDC_JWKS_KEY_B64") (or (env "NOVA_OIDC_POMERIUM_SECRET_HASH") (env "NOVA_OIDC_IMMICH_SECRET_HASH")) }}
 identity_providers:
   oidc:
     hmac_secret: '{{ env "NOVA_OIDC_HMAC_SECRET" }}'
@@ -109,6 +110,7 @@ identity_providers:
           # How long Claude can stay unused before it needs a new sign-in.
           refresh_token: '30d'
     clients:
+{{- if env "NOVA_OIDC_POMERIUM_SECRET_HASH" }}
       - client_id: 'pomerium'
         client_name: 'Pomerium (Claude connectors)'
         client_secret: '{{ env "NOVA_OIDC_POMERIUM_SECRET_HASH" }}'
@@ -124,4 +126,24 @@ identity_providers:
         response_types: ['code']
         grant_types: ['authorization_code', 'refresh_token']
         token_endpoint_auth_method: 'client_secret_basic'
+{{- end }}
+{{- if env "NOVA_OIDC_IMMICH_SECRET_HASH" }}
+      # Any Authelia user, with 2FA. Immich decides who has an account (Auto Register off).
+      - client_id: 'immich'
+        client_name: 'Immich'
+        client_secret: '{{ env "NOVA_OIDC_IMMICH_SECRET_HASH" }}'
+        public: false
+        authorization_policy: 'two_factor'
+        require_pkce: true
+        pkce_challenge_method: 'S256'
+        redirect_uris:
+          - 'https://immich.{{ env "NOVA_DOMAIN" }}/auth/login'
+          - 'https://immich.{{ env "NOVA_DOMAIN" }}/user-settings'
+          - 'app.immich:///oauth-callback'
+        scopes: ['openid', 'profile', 'email']
+        response_types: ['code']
+        grant_types: ['authorization_code']
+        # Immich's default. Must match "Token Endpoint Auth Method" in its settings.
+        token_endpoint_auth_method: 'client_secret_post'
+{{- end }}
 {{- end }}
