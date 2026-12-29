@@ -1,25 +1,25 @@
 #!/usr/bin/env bash
-# disk-space-guard.sh — Monitor media disk usage; pause qBittorrent when critically low.
+# disk-space-guard.sh — Monitor disk usage and alert via ntfy. Alert-only: it never touches downloads.
 #
 # Deploy:
 #   sudo ./host-scripts/install-disk-space-guard.sh
 #
-# Reads credentials from NOVA_ENV_FILE (defaults to ~/nova-config/.env).
+# Reads NOVA_DOMAIN and NTFY_TOPIC from NOVA_ENV_FILE (defaults to ~/nova-config/.env).
 # Override at runtime: NOVA_ENV_FILE=/path/to/.env disk-space-guard.sh
 #
 # State files in /run/disk-space-guard/ (ephemeral; reset on reboot):
-#   qb-paused     — exists when this script has paused qBittorrent
-#   warn-notified — timestamp file; suppresses repeat warn alerts for 4h
+#   crit-notified — exists while a mount is critical and the urgent alert was sent
+#   warn-notified — timestamp file; suppresses repeat alerts for 4h
 
 set -euo pipefail
 
 # ── Configuration ────────────────────────────────────────────────────────────
 
 WARN_PCT=85          # % used → send ntfy warning (debounced to 4h)
-CRIT_PCT=92          # % used → pause qBittorrent + send ntfy critical
+CRIT_PCT=92          # % used → send ntfy urgent (reminder every 4h)
 
 # Space-separated list of mount points to monitor.
-# Each is checked independently; any one hitting CRIT triggers QB pause.
+# Each is checked independently; any one hitting CRIT triggers the urgent alert.
 #
 # "/" and "/srv/downloads" matter as much as the media disks:
 #   /               — the root LV holds every Docker volume (Sonarr/Radarr SQLite, Immich,
@@ -27,16 +27,14 @@ CRIT_PCT=92          # % used → pause qBittorrent + send ntfy critical
 #                     started returning "disk I/O error (code = IoErr (10))" on every query.
 #   /srv/downloads  — the dedicated LV that now holds qBittorrent's /downloads. Filling it
 #                     only breaks downloads, which is the point of splitting it out, but we
-#                     still want to be told and to stop grabbing.
+#                     still want to be told.
 MONITOR_MOUNTS="/ /srv/downloads /data1 /data2 /data3"
 
-QB_HOST="http://localhost:8090"
-
-# Source .env to get NOVA_DOMAIN, NTFY_TOPIC, QBITTORRENT_USER, QBITTORRENT_PASS
+# Source .env to get NOVA_DOMAIN, NTFY_TOPIC
 NOVA_ENV_FILE="${NOVA_ENV_FILE:-${HOME}/nova-config/.env}"
 
 STATE_DIR="/run/disk-space-guard"
-QB_PAUSED_FLAG="${STATE_DIR}/qb-paused"
+CRIT_NOTIFIED_FLAG="${STATE_DIR}/crit-notified"
 WARN_NOTIFIED_FLAG="${STATE_DIR}/warn-notified"
 WARN_DEBOUNCE_SECONDS=$((4 * 3600))
 
@@ -49,8 +47,6 @@ fi
 
 NOVA_DOMAIN="${NOVA_DOMAIN:-}"
 NTFY_TOPIC="${NTFY_TOPIC:-nova-compose}"
-QB_USER="${QBITTORRENT_USER:-admin}"
-QB_PASS="${QBITTORRENT_PASS:-}"
 
 mkdir -p "${STATE_DIR}"
 
@@ -76,27 +72,6 @@ disk_used_pct() {
 
 disk_avail_human() {
   df -h "$1" 2>/dev/null | awk 'NR==2 {print $4}'
-}
-
-qbt_login() {
-  QB_COOKIE=$(curl -sf -c - \
-    --data "username=${QB_USER}&password=${QB_PASS}" \
-    "${QB_HOST}/api/v2/auth/login" 2>/dev/null \
-    | awk '/SID/ {print $NF}') || true
-}
-
-qbt_pause_all() {
-  [[ -z "${QB_COOKIE:-}" ]] && return 1
-  curl -sf -b "SID=${QB_COOKIE}" \
-    "${QB_HOST}/api/v2/torrents/pause" \
-    --data "hashes=all" >/dev/null 2>&1 || true
-}
-
-qbt_resume_all() {
-  [[ -z "${QB_COOKIE:-}" ]] && return 1
-  curl -sf -b "SID=${QB_COOKIE}" \
-    "${QB_HOST}/api/v2/torrents/resume" \
-    --data "hashes=all" >/dev/null 2>&1 || true
 }
 
 warn_debounced() {
@@ -136,47 +111,38 @@ for mount in ${MONITOR_MOUNTS}; do
   (( pct > highest_pct )) && highest_pct=${pct}
 done
 
-# ── Critical path: pause qBittorrent ─────────────────────────────────────────
+# ── Critical path: urgent alert, then a reminder every WARN_DEBOUNCE_SECONDS ───
 
 if (( ${#critical_mounts[@]} > 0 )); then
   mounts_str="${critical_mounts[*]}"
-  log "CRITICAL: ${mounts_str} — pausing qBittorrent"
+  log "CRITICAL: ${mounts_str}"
 
-  qbt_login
-  qbt_pause_all
-
-  if [[ ! -f "${QB_PAUSED_FLAG}" ]]; then
-    touch "${QB_PAUSED_FLAG}"
+  if [[ ! -f "${CRIT_NOTIFIED_FLAG}" ]]; then
+    touch "${CRIT_NOTIFIED_FLAG}"
     ntfy \
-      "Disk Critical — Downloads Paused" \
-      "qBittorrent paused. Disks at: ${mounts_str}" \
+      "Disk Critical" \
+      "Disks at: ${mounts_str}. Free up space; downloads are still running." \
       "rotating_light" \
       "urgent"
-  else
-    # Already paused — send a reminder every WARN_DEBOUNCE_SECONDS
-    if warn_debounced; then
-      ntfy \
-        "Disk Still Critical — Downloads Still Paused" \
-        "Disks at: ${mounts_str}. Free up space to resume." \
-        "rotating_light" \
-        "high"
-      date +%s > "${WARN_NOTIFIED_FLAG}"
-    fi
+    date +%s > "${WARN_NOTIFIED_FLAG}"
+  elif warn_debounced; then
+    ntfy \
+      "Disk Still Critical" \
+      "Disks at: ${mounts_str}. Free up space; downloads are still running." \
+      "rotating_light" \
+      "high"
+    date +%s > "${WARN_NOTIFIED_FLAG}"
   fi
 
-# ── Recovery path: resume qBittorrent if we paused it ────────────────────────
+# ── Recovery path: back below critical ────────────────────────────────────────
 
-elif [[ -f "${QB_PAUSED_FLAG}" ]]; then
-  log "Disk usage recovered — resuming qBittorrent"
-
-  qbt_login
-  qbt_resume_all
-
-  rm -f "${QB_PAUSED_FLAG}" "${WARN_NOTIFIED_FLAG}"
+elif [[ -f "${CRIT_NOTIFIED_FLAG}" ]]; then
+  log "Disk usage back below ${CRIT_PCT}%"
+  rm -f "${CRIT_NOTIFIED_FLAG}" "${WARN_NOTIFIED_FLAG}"
 
   ntfy \
-    "Disk Space Recovered — Downloads Resumed" \
-    "Disk usage back below ${CRIT_PCT}%. qBittorrent resumed." \
+    "Disk Space Recovered" \
+    "Disk usage back below ${CRIT_PCT}%." \
     "white_check_mark" \
     "default"
 

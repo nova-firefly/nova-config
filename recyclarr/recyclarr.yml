@@ -18,6 +18,16 @@
 # Capping 2160p tiers at ≈83 MB/min (≈10 GB for a 2-hour movie) only affects
 # the UHD profile because HD Bluray + WEB does not include 2160p qualities.
 #
+# 1080p size caps (disk space): units are MiB per minute of runtime, and these are
+# also GLOBAL per app. TV WEB 1080p ≈3 GB/hour, movies 1080p ≈4.8 GB/hour. A release
+# over the cap is rejected, so a title with nothing smaller stays missing; grab it by
+# hand with Interactive Search. Existing files are not touched.
+#
+# Upgrade cutoff: the TRaSH default (10000) is never reached, so files were replaced
+# forever. 1600 is a "WEB Tier 03 / WEB Scene" release, i.e. already a good one.
+# Not applied to UHD (audio formats push its scores far higher) or Anime (tiers top
+# out at 1400, so 1600 would never be reached).
+#
 # Roku / Plex-web direct-play tuning:
 #   - HD profile leaves x265 (HD) rejected (TRaSH default) so 1080p stays x264.
 #     Avoids Chrome/Edge/Firefox HEVC transcodes on Plex web.
@@ -51,12 +61,27 @@ radarr:
           min: 1
           preferred: 75
           max: 83
+        # 76 MiB/min ≈ 4.8 GB/hour. The guide's Bluray-1080p minimum is ≈51, so
+        # keep preferred/max above that.
+        - name: Bluray-1080p
+          preferred: 65
+          max: 76
+        - name: WEBDL-1080p
+          preferred: 65
+          max: 76
+        - name: WEBRip-1080p
+          preferred: 65
+          max: 76
 
     quality_profiles:
       # HD Bluray + WEB — https://trash-guides.info/Radarr/radarr-setup-quality-profiles/#hd-bluray-web
       - trash_id: d1d67249d3890e49bc12e275d989a7e9
         reset_unmatched_scores:
           enabled: true
+        upgrade:
+          allowed: true
+          until_quality: Bluray-1080p
+          until_score: 1600
 
       # UHD Bluray + WEB — https://trash-guides.info/Radarr/radarr-setup-quality-profiles/#uhd-bluray-web
       # Extend with 1080p fallback so Radarr keeps a 1080p copy when no 4K
@@ -109,12 +134,25 @@ sonarr:
 
     quality_definition:
       type: series
+      qualities:
+        # 48 MiB/min ≈ 3 GB/hour. Also applies to anime WEB releases (global);
+        # anime Bluray is left at the guide's values.
+        - name: WEBDL-1080p
+          preferred: 40
+          max: 48
+        - name: WEBRip-1080p
+          preferred: 40
+          max: 48
 
     quality_profiles:
       # WEB-1080p — https://trash-guides.info/Sonarr/sonarr-setup-quality-profiles/#web-1080p
       - trash_id: 72dae194fc92bf828f32cde7744e51a1
         reset_unmatched_scores:
           enabled: true
+        upgrade:
+          allowed: true
+          until_quality: WEB 1080p
+          until_score: 1600
 
       # [Anime] Remux-1080p — https://trash-guides.info/Sonarr/sonarr-setup-quality-profiles-anime/
       # Assign per-series by setting Series Type = Anime in Sonarr.

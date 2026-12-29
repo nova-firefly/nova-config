@@ -216,7 +216,8 @@ location could hardlink into all root folders — this is a deliberate trade-off
 oversight. Budget for the transient second copy during import.
 
 **Disk guard:** `host-scripts/disk-space-guard.sh` (systemd timer, every 15 min) watches all
-five mounts, warns via ntfy at 85% and pauses qBittorrent at 92%. Install with
+five mounts, warns via ntfy at 85% and sends an urgent alert at 92% (alert-only: it does not
+pause downloads). Install, and re-install after any change to the script, with
 `sudo ./host-scripts/install-disk-space-guard.sh`.
 
 **GPU access gets silently revoked (cgroup v2 + systemd):** Plex's NVENC transcoding can run
