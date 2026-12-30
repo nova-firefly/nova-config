@@ -695,8 +695,6 @@ services:
       - "KOMETA_SONARRKEY=${SONARR_API_KEY}"
       - "KOMETA_SONARRFOLDER=${SONARR_ROOT_FOLDER}"
       - "KOMETA_RADARRFOLDER=${RADARR_ROOT_FOLDER}"
-      - "KOMETA_RADARRPROFILE=${RADARR_QUALITY_PROFILE}"
-      - "KOMETA_SONARRPROFILE=${SONARR_QUALITY_PROFILE}"
       - "KOMETA_MDBLISTKEY=${MDBLIST_API_KEY}"
       - "KOMETA_TIME=${KOMETA_TIME:-05:00}"
     healthcheck:
@@ -711,6 +709,7 @@ services:
     restart: "unless-stopped"
     volumes:
       - "../kometa:/config"
+      - "movienight_kometa:/movienight:ro"  # movienight.yml, written by movienight-backend
       - "kometa_trigger:/trigger"
 
   homescreen-hero:
@@ -989,6 +988,9 @@ volumes:
 
   homescreen_hero_data:
     external: true
+
+  movienight_kometa:
+    external: true  # shared with the movienight stack, which writes the collections YAML
 
   kometa_trigger:
     # Shared IPC volume between kometa and internal-webhook.
