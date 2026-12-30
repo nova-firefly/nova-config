@@ -17,6 +17,7 @@
 #   orphans   Find all containers (running + stopped) not defined in any stack and offer to remove them
 #   reconcile Recreate containers that are missing (not just stopped). Acts only on the
 #             missing services; a missing Sablier app is created but left stopped.
+#             Also flags (never starts) containers that have stopped unexpectedly.
 #   heal      Like `up --no-recreate` but skips sleeping apps (sablier.enable=true, which
 #             Sablier idle-stops) and one-shots (restart: "no", exit 0 when done) so it
 #             never fights Sablier or re-runs finished jobs. Used by nova-heal timer.
@@ -172,6 +173,37 @@ get_oneshot_services() {
     /^  [a-zA-Z0-9_-]+:$/ { name=$1; sub(":$","",name); current=name }
     /^    restart: *"?no"?[[:space:]]*$/ { print current }
   ' "$file" | sort -u
+}
+
+# --- Print the container name if a service has stopped unexpectedly ---
+# Used by `reconcile`, for services that are meant to be running (not Sablier apps
+# or one-shots). Prints nothing if any container of the service is up, or if it
+# stopped under 5 minutes ago: a restart or update in progress looks the same.
+# "restarting" is left to Docker's restart policy.
+
+STOPPED_GRACE_SECONDS=300
+
+get_stopped_container() {
+  local project="$1" svc="$2" rows name state created finished ts newest=0
+  rows=$(docker ps -a \
+    --filter "label=com.docker.compose.project=${project}" \
+    --filter "label=com.docker.compose.service=${svc}" \
+    --filter "label=com.docker.compose.oneoff=False" \
+    --format '{{.Names}} {{.State}}' 2>/dev/null) || return 0
+  [[ -z "$rows" ]] && return 0
+  while read -r name state; do
+    case "$state" in exited|created|dead) ;; *) return 0 ;; esac
+  done <<<"$rows"
+
+  name="${rows%% *}"
+  # A never-started container has a zero FinishedAt, so take the later of the two.
+  read -r created finished < <(docker inspect \
+    --format '{{.Created}} {{.State.FinishedAt}}' "$name" 2>/dev/null) || return 0
+  for ts in "$created" "$finished"; do
+    ts=$(date -d "$ts" +%s 2>/dev/null) || continue
+    if (( ts > newest )); then newest=$ts; fi
+  done
+  if (( $(date +%s) - newest >= STOPPED_GRACE_SECONDS )); then echo "$name"; fi
 }
 
 # --- Warn when the installed host-scripts copies differ from this checkout ---
@@ -623,7 +655,7 @@ case "$CMD" in
     ;;
 
   reconcile)
-    echo "==> Reconcile: checking all stacks for missing containers ($(date '+%Y-%m-%d %H:%M:%S'))..."
+    echo "==> Reconcile: checking all stacks for missing or stopped containers ($(date '+%Y-%m-%d %H:%M:%S'))..."
     ensure_traefik_network
     ensure_socket_proxy_network
     ensure_internal_webhook_network
@@ -631,6 +663,8 @@ case "$CMD" in
     ensure_location_mcp_network
 
     recovered_stacks=()
+    failed_stacks=()
+    stopped_containers=()
 
     for s in "${ALL_STACKS[@]}"; do
       # Skip intentionally transient/CI stacks
@@ -650,15 +684,31 @@ case "$CMD" in
       mapfile -t services < <(docker compose -f "$file" config --services 2>/dev/null || true)
       [[ ${#services[@]} -eq 0 ]] && continue
 
+      # Expected to be stopped: sleeping Sablier apps and finished one-shots.
+      mapfile -t idle_svcs < <({ get_sablier_services "$file"; get_oneshot_services "$file"; } | sort -u)
+
       missing_services=()
+      stopped_here=()
       for svc in "${services[@]}"; do
         # Check whether ANY container exists (running or stopped) for this service
         existing=$(docker ps -a \
           --filter "label=com.docker.compose.project=${project_name}" \
           --filter "label=com.docker.compose.service=${svc}" \
           --format "{{.Names}}" 2>/dev/null | head -1)
-        [[ -z "$existing" ]] && missing_services+=("$svc")
+        if [[ -z "$existing" ]]; then
+          missing_services+=("$svc")
+        elif ! printf '%s\n' "${idle_svcs[@]:-}" | grep -qxF "$svc"; then
+          stopped_name=$(get_stopped_container "$project_name" "$svc")
+          if [[ -n "$stopped_name" ]]; then stopped_here+=("$stopped_name"); fi
+        fi
       done
+
+      # Flag only. Starting it could undo a deliberate `docker stop` (see
+      # context/restore.md); nova-heal starts stopped containers every 3h.
+      if [[ ${#stopped_here[@]} -gt 0 ]]; then
+        echo "  [STOPPED] ${s}: ${stopped_here[*]}"
+        stopped_containers+=("${stopped_here[@]}")
+      fi
 
       if [[ ${#missing_services[@]} -gt 0 ]]; then
         echo "  [MISSING] ${s}: ${missing_services[*]}"
@@ -690,6 +740,7 @@ case "$CMD" in
         if [[ $reconcile_ok -eq 1 ]]; then
           recovered_stacks+=("${s}(${missing_services[*]})")
         else
+          failed_stacks+=("$s")
           echo "  [ERROR]   ${s}: compose up -d failed — manual intervention may be needed"
           ntfy_notify \
             "nova reconcile: FAILED ${s}" \
@@ -697,7 +748,7 @@ case "$CMD" in
             "warning" \
             "urgent"
         fi
-      else
+      elif [[ ${#stopped_here[@]} -eq 0 ]]; then
         printf "  [ok]  %s\n" "$s"
       fi
     done
@@ -712,7 +763,33 @@ case "$CMD" in
         "Recreated missing containers: ${recovered_str}" \
         "ambulance,white_check_mark" \
         "high"
-    else
+    fi
+    if [[ ${#failed_stacks[@]} -gt 0 ]]; then
+      echo "==> Reconcile failed for: ${failed_stacks[*]}"
+    fi
+
+    # Notify only for containers that were not already stopped on the last run,
+    # or one long outage would push every 15 minutes.
+    stopped_state="${NOVA_LOG_DIR}/reconcile-stopped"
+    new_stopped=()
+    for c in "${stopped_containers[@]}"; do
+      grep -qxF "$c" "$stopped_state" 2>/dev/null || new_stopped+=("$c")
+    done
+    # 0666 for the same reason as the run log: root timer and host user both write it.
+    { printf '%s\n' "${stopped_containers[@]}" >"$stopped_state" \
+      && chmod 0666 "$stopped_state"; } 2>/dev/null || true
+    if [[ ${#stopped_containers[@]} -gt 0 ]]; then
+      echo "==> Stopped unexpectedly (not restarted): ${stopped_containers[*]}"
+    fi
+    if [[ ${#new_stopped[@]} -gt 0 ]]; then
+      ntfy_notify \
+        "nova reconcile: container stopped" \
+        "Stopped unexpectedly: ${new_stopped[*]}. Reconcile does not start these; nova-heal tries every 3h." \
+        "warning" \
+        "high"
+    fi
+
+    if [[ ${#recovered_stacks[@]} -eq 0 && ${#failed_stacks[@]} -eq 0 && ${#stopped_containers[@]} -eq 0 ]]; then
       echo "==> All stacks healthy — no recovery needed."
     fi
     ;;

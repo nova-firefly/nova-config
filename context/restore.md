@@ -45,7 +45,7 @@ sudo systemctl stop nova-reconcile.timer nova-heal.timer
 # ... restore ...
 sudo systemctl start nova-reconcile.timer nova-heal.timer
 ```
-Stop an app with `docker stop <container>` (the container stays, so reconcile ignores it),
+Stop an app with `docker stop <container>` (the container stays, so reconcile leaves it stopped; it sends one ntfy after 5 minutes),
 or with Arcane → container → Stop.
 
 ## 1. Single files or folders
