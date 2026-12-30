@@ -77,7 +77,6 @@ libraries:
   TV Shows:
     collection_files:
       # Kometa default collections, limited to groups with a useful number of shows.
-      # franchise is left out: it only repeats whoniverse.yml and universe here.
       - default: genre        # "Comedy Shows", "Crime Shows", etc.
         template_variables:
           use_separator: false
@@ -112,14 +111,18 @@ libraries:
             - NBC
             - Netflix
             - Prime Video
-      - default: universe     # MCU and Star Wars
+      - default: franchise    # Doctor Who, Star Wars; others appear once 2+ shows are in Plex
+        template_variables:
+          append_addons:
+            85536:            # Star Wars
+              - 289219        # Maul - Shadow Lord, missing from Kometa's list
+      - default: universe     # MCU only; the franchise default covers Star Wars and Star Trek
         template_variables:
           use_separator: false
           include:
             - mcu
-            - star
       # Custom collections
-      - file: config/collections/whoniverse.yml
+      - file: config/collections/tv-franchises.yml
 
   Movies:
     collection_files:

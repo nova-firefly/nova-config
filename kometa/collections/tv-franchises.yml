@@ -1,0 +1,29 @@
+## TV franchises that Kometa's franchise default does not include
+## Docs: https://kometa.wiki/en/latest/files/builders/tmdb/overview/
+
+collections:
+
+  "Avatar: The Last Airbender":
+    tmdb_show:
+      - 246      # Avatar: The Last Airbender (2005)
+      - 33880    # The Legend of Korra
+      - 82452    # Avatar: The Last Airbender (2024)
+      - 284833   # Avatar: Seven Havens
+    collection_order: release
+    sync_mode: sync
+
+  Dexter:
+    tmdb_show:
+      - 1405     # Dexter
+      - 131927   # Dexter: New Blood
+      - 219937   # Dexter: Original Sin
+      - 259909   # Dexter: Resurrection
+    collection_order: release
+    sync_mode: sync
+
+  Xiaolin:
+    tmdb_show:
+      - 679      # Xiaolin Showdown
+      - 60306    # Xiaolin Chronicles
+    collection_order: release
+    sync_mode: sync
