@@ -76,7 +76,49 @@ libraries:
   # Must match your Plex library name exactly (case-sensitive)
   TV Shows:
     collection_files:
-      - file: config/collections/f1.yml
+      # Kometa default collections, limited to groups with a useful number of shows.
+      # franchise is left out: it only repeats whoniverse.yml and universe here.
+      - default: genre        # "Comedy Shows", "Crime Shows", etc.
+        template_variables:
+          use_separator: false
+          include:
+            - Action
+            - Adventure
+            - Animation
+            - Anime
+            - Comedy
+            - Crime
+            - Documentary
+            - Drama
+            - Family
+            - Fantasy
+            - History
+            - Horror
+            - Mystery
+            - Reality
+            - Romance
+            - Science Fiction
+            - Thriller
+      - default: network      # Original network or streaming service
+        template_variables:
+          use_separator: false
+          include:
+            - Apple TV
+            - BBC One
+            - Disney+
+            - HBO
+            - HBO Max
+            - Hulu
+            - NBC
+            - Netflix
+            - Prime Video
+      - default: universe     # MCU and Star Wars
+        template_variables:
+          use_separator: false
+          include:
+            - mcu
+            - star
+      # Custom collections
       - file: config/collections/whoniverse.yml
 
   Movies:
