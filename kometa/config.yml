@@ -5,7 +5,7 @@
 ## Kometa reads KOMETA_<name> vars and injects them as <<name>> in this file.
 ## Note: no underscores allowed in secret names.
 ## Required env vars (set in .env): PLEX_TOKEN, TMDB_API_KEY, RADARR_API_KEY,
-##   SONARR_API_KEY, RADARR_ROOT_FOLDER, RADARR_QUALITY_PROFILE, MDBLIST_API_KEY
+##   SONARR_API_KEY, RADARR_ROOT_FOLDER, SONARR_ROOT_FOLDER, MDBLIST_API_KEY
 
 tmdb:
   # Required — free API key at: https://www.themoviedb.org/settings/api
@@ -30,7 +30,9 @@ radarr:
   # Root folder must match a configured root folder path in Radarr
   # (e.g. /plex_movies_1, /plex_movies_2, /plex_movies_3)
   root_folder_path: <<radarrfolder>>
-  quality_profile: <<radarrprofile>>
+  # Must match a profile name synced by recyclarr/recyclarr.yml. A bad name makes Kometa
+  # drop Radarr entirely, and every collection using radarr_add_missing then fails.
+  quality_profile: HD Bluray + WEB
   monitor: true
   availability: announced
   search: false       # search is controlled per-collection with radarr_search
@@ -47,7 +49,8 @@ sonarr:
   url: http://sonarr:8989
   token: <<sonarrkey>>
   root_folder_path: <<sonarrfolder>>
-  quality_profile: <<sonarrprofile>>
+  # Must match a profile name synced by recyclarr/recyclarr.yml (see radarr above).
+  quality_profile: WEB-1080p
   add_missing: false
   add_existing: false
 
@@ -95,7 +98,8 @@ libraries:
       # Custom collections
       - file: config/collections/letterboxd.yml
       - file: config/collections/4k.yml
-      - file: config/collections/movienight.yml
+      # Written by movienight-backend into the shared movienight_kometa volume
+      - file: /movienight/movienight.yml
     overlay_files:
       # Docs: https://kometa.wiki/en/latest/defaults/overlays/ratings/
       - default: ratings
