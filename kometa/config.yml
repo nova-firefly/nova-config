@@ -76,8 +76,40 @@ libraries:
   # Must match your Plex library name exactly (case-sensitive)
   TV Shows:
     collection_files:
-      - file: config/collections/f1.yml
-      - file: config/collections/whoniverse.yml
+      # Kometa default collections, limited to groups with a useful number of shows.
+      - default: genre        # "Comedy Shows", "Crime Shows", etc.
+        template_variables:
+          use_separator: false
+          include:
+            - Action
+            - Adventure
+            - Animation
+            - Anime
+            - Comedy
+            - Crime
+            - Documentary
+            - Drama
+            - Family
+            - Fantasy
+            - History
+            - Horror
+            - Mystery
+            - Reality
+            - Romance
+            - Science Fiction
+            - Thriller
+      - default: franchise    # Doctor Who, Star Wars; others appear once 2+ shows are in Plex
+        template_variables:
+          append_addons:
+            85536:            # Star Wars
+              - 289219        # Maul - Shadow Lord, missing from Kometa's list
+      - default: universe     # MCU only; the franchise default covers Star Wars and Star Trek
+        template_variables:
+          use_separator: false
+          include:
+            - mcu
+      # Custom collections
+      - file: config/collections/tv-franchises.yml
 
   Movies:
     collection_files:
