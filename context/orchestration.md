@@ -60,6 +60,7 @@ The current substitute for orchestrator self-healing is:
 2. Healthchecks on services that support them — surface bad states to Arcane / Homepage / Uptime Kuma.
 3. `nova.sh reconcile` (cron) — recreates any container that's defined in a compose file but
    missing from `docker ps`. Catches the "someone manually `docker rm`'d a container" case.
+   It also flags containers that stopped unexpectedly, without starting them.
 4. Uptime Kuma + ntfy — alert on user-visible outages.
 
 This is not equivalent to Kubernetes-style self-healing (it can't move workloads off a sick
