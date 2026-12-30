@@ -128,7 +128,6 @@ libraries:
       - default: decade       # Decade collections (2000s, 2010s, etc.)
       - default: seasonal     # Seasonal collections (Christmas, Halloween, etc.)
       # Custom collections
-      - file: config/collections/letterboxd.yml
       - file: config/collections/4k.yml
       # Written by movienight-backend into the shared movienight_kometa volume
       - file: /movienight/movienight.yml
