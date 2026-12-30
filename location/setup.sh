@@ -4,6 +4,7 @@
 #        location/setup.sh auto     add map data for newly visited US counties, if any
 #        location/setup.sh missing  list visited US counties without map data, change nothing
 #        location/setup.sh sizes    show download sizes and free space, change nothing
+#        location/setup.sh tag-places  add venue tags to the places you already had
 #        location/setup.sh dirs     only create folders and fix their owners
 # Safe to re-run: the running stack keeps its old data until the new data is complete.
 set -euo pipefail
@@ -155,11 +156,16 @@ pick() {
 case "${1:-all}" in
   sizes) sizes; exit 0 ;;
   missing) missing; exit 0 ;;
+  tag-places)   # prints a count only; puts back venue tags you removed by hand
+    rails_run 'before = VenueTags.taggings.count
+      Place.find_each { |place| VenueTags.add(place) }
+      puts "#{VenueTags.taggings.count - before} places tagged"'
+    exit 0 ;;
   dirs|all) one_at_a_time ;;
   auto)
     one_at_a_time
     [[ -n "$(docker ps -q -f name=^location-db$)" ]] || { echo "AUTO: skipped, the location stack is not running"; exit 0; } ;;
-  *) sed -n 3,7p "$0"; exit 1 ;;
+  *) sed -n 3,8p "$0"; exit 1 ;;
 esac
 
 [[ "${1:-all}" == "all" ]] && sizes

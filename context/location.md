@@ -34,6 +34,19 @@ one named volume, `location_backup`, holds encrypted files only.
 OpenStreetMap tags many breweries as `craft=brewery` and some as `amenity=pub` or `bar`, so the
 label is only as good as the map. Fix wrong ones at openstreetmap.org, then refresh map data.
 
+**Venue tags.** `location/venue-tags.rb` tags every new place with its type (Bar, Cafe, Fast food,
+Supermarket, ...), so you can filter by type. Streets, towns and plain addresses get no tag.
+- **Serves Alcohol** is added to bars, beer gardens, breweries, distilleries, nightclubs, pubs,
+  restaurants and wineries. For restaurants it's a guess: the map type doesn't say, so remove it
+  from the ones that don't. Cafes and hotels don't get it: add it by hand, or change
+  `ALCOHOL_TYPES` in that file.
+- For places you had before, run `location/setup.sh tag-places` once on the host.
+- A tag you remove stays removed, unless you run `tag-places` again. Places you gave a name of
+  your own are skipped.
+- Dawarich counts any tag as you confirming the place. Tags that match the place's own type don't
+  count: the place stays "unconfirmed" and is cleaned up once no visit uses it.
+- The map's timeline shows Serves Alcohol first, then the most used tags, 20 at most.
+
 ## Outbound connections
 
 | When | From | To | What it reveals |
@@ -338,7 +351,7 @@ Images are pinned and WUD only notifies. Dawarich releases often and migrates it
 start, so an older image may not run on a newer database.
 
 1. Read the release notes. Change the tag **and** digest in `location/compose.yaml` in a PR.
-   The smoke test must pass: it also covers `place-type.rb`, `mcp-quiet.rb`, the Claude connector
+   The smoke test must pass: it also covers `place-type.rb`, `venue-tags.rb`, `mcp-quiet.rb`, the Claude connector
    and the map rewriting.
 2. `docker exec location-backup bash /backup.sh now`
 3. Deploy with `./nova.sh up location`.

@@ -220,6 +220,7 @@ services:
     volumes:
       - "${LOCATION_DATA_PATH:-/srv/location}/storage:/var/app/storage"
       - "./place-type.rb:/var/app/config/initializers/zz_place_type.rb:ro"   # shows "(Bar)" etc.
+      - "./venue-tags.rb:/var/app/config/initializers/zz_venue_tags.rb:ro"   # tags for the venue type
       - "./mcp-quiet.rb:/var/app/config/initializers/zz_mcp_quiet.rb:ro"     # no search terms in logs
 
   location-db:
