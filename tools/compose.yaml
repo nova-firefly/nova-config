@@ -1,6 +1,6 @@
 # Tools Stack - Stirling PDF, Actual, ntfy, Uptime Kuma, AutoKuma, SnapOtter
 # Usage: ./nova.sh up tools   (or: docker compose -f tools/compose.yaml up -d)
-# Requires .env file for: NOVA_DOMAIN, TZ
+# Requires .env file for: NOVA_DOMAIN, TZ, ACTUAL_APP_KEY, plus the Actual MCP vars in .env.example
 
 name: tools
 
@@ -76,6 +76,16 @@ services:
       traefik.http.routers.actual.entrypoints: "websecure"
       traefik.http.routers.actual.tls: "true"
       traefik.http.routers.actual.middlewares: "authelia@file"
+      traefik.http.routers.actual.service: "actual"
+      # Actua (Android app) can't complete an Authelia login, so requests carrying the
+      # secret X-Actua-Key header skip it and meet Actual's own password instead.
+      # Everything else falls through to the router above. Keep the `:?` guard: an
+      # empty key must never deploy, or a blank header could be enough to skip Authelia.
+      traefik.http.routers.actual-app.rule: "Host(`actual.${NOVA_DOMAIN}`) && Header(`X-Actua-Key`, `${ACTUAL_APP_KEY:?set ACTUAL_APP_KEY in .env}`)"
+      traefik.http.routers.actual-app.priority: "1000"
+      traefik.http.routers.actual-app.entrypoints: "websecure"
+      traefik.http.routers.actual-app.tls: "true"
+      traefik.http.routers.actual-app.service: "actual"
       traefik.http.services.actual.loadbalancer.server.port: "5006"
       homepage.group: "Tools"
       homepage.name: "Actual Budget"
